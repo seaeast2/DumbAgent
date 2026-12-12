@@ -1,0 +1,7 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { parseConfig } = require('./parser.cjs');
+
+test('parse_key_value', () => {
+  assert.deepEqual(parseConfig('answer=42'), ['answer', '42']);
+});

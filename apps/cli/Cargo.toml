@@ -1,0 +1,25 @@
+[package]
+name = "dumbagent-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "dumbagent"
+path = "src/main.rs"
+
+[dependencies]
+agent-core.workspace = true
+dumbagent-runtime.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+clap.workspace = true
+
+serde.workspace = true
+toml.workspace = true
+dumbagent-store.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

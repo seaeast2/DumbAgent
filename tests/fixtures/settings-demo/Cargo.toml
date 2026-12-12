@@ -1,0 +1,8 @@
+[package]
+name = "settings-demo"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# An intentionally failing exercise, independent from the product workspace.
+[workspace]

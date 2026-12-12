@@ -1,0 +1,12 @@
+[
+  {"symbol":"parse_config","read":"parse_config_line과 이름이 비슷한 parse_config 함수 자체는 어디에 정의되어 있어?","edit":"parse_config가 key=value의 첫 등호에서 키와 값을 나누도록 구분자를 고쳐 줘.","broken":"line.split_once(':')","fixed":"line.split_once('=')"},
+  {"symbol":"normalize_key","read":"normalize_key의 정의 위치를 찾아 줘.","edit":"normalize_key에서 키를 ASCII 소문자로 변환하게 고쳐 줘.","broken":"key.to_ascii_uppercase()","fixed":"key.to_ascii_lowercase()"},
+  {"symbol":"is_comment","read":"주석을 판별하는 is_comment 선언은 어디야?","edit":"is_comment는 #으로 시작하는 줄을 주석으로 인식해야 해. 문자 하나만 수정해 줘.","broken":"line.starts_with('/')","fixed":"line.starts_with('#')"},
+  {"symbol":"is_enabled","read":"is_enabled 함수가 시작되는 곳을 찾아 줘.","edit":"is_enabled가 문자열 true일 때만 참을 반환하도록 비교 대상을 바꿔 줘.","broken":"value == \"yes\"","fixed":"value == \"true\""},
+  {"symbol":"timeout_ms","read":"timeout_ms 함수의 정의를 찾아 줘.","edit":"timeout_ms가 반환하는 기본 대기 시간을 5000밀리초로 바꿔 줘.","broken":"    500\n","fixed":"    5000\n"},
+  {"symbol":"retry_limit","read":"재시도 횟수를 정하는 retry_limit 함수의 정의가 궁금해.","edit":"retry_limit이 반환하는 횟수를 세 번으로 고쳐 줘.","broken":"    2\n","fixed":"    3\n"},
+  {"symbol":"default_host","read":"default_host 함수 선언 위치를 알려 줘.","edit":"default_host가 127.0.0.1을 반환하도록 주소만 바꿔 줘.","broken":"\"0.0.0.0\"","fixed":"\"127.0.0.1\""},
+  {"symbol":"port_allowed","read":"port_allowed의 구현이 시작되는 위치를 찾아 줘.","edit":"port_allowed가 1024번 포트도 허용하도록 비교 연산자만 고쳐 줘.","broken":"port > 1024","fixed":"port >= 1024"},
+  {"symbol":"config_filename","read":"config_filename 함수를 정의한 곳은 어디야?","edit":"config_filename의 기본 이름을 settings.toml로 수정해 줘.","broken":"\"settings.ini\"","fixed":"\"settings.toml\""},
+  {"symbol":"split_tags","read":"태그를 나누는 split_tags 함수 선언 위치를 찾아 줘.","edit":"split_tags가 쉼표를 구분자로 사용하도록 한 글자만 수정해 줘.","broken":"tags.split('|').collect()","fixed":"tags.split(',').collect()"}
+]

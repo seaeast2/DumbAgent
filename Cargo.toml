@@ -1,0 +1,41 @@
+[workspace]
+members = ["crates/*", "apps/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+rust-version = "1.100"
+
+[workspace.dependencies]
+agent-core = { path = "crates/agent-core" }
+dumbagent-runner = { path = "crates/runner" }
+dumbagent-tools = { path = "crates/tools" }
+dumbagent-store = { path = "crates/store" }
+dumbagent-runtime = { path = "crates/runtime" }
+anyhow = "1"
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+uuid = { version = "1", features = ["v4", "serde"] }
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
+clap = { version = "4", features = ["derive"] }
+reqwest = { version = "0.12", default-features = false, features = ["json","multipart","rustls-tls"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+chrono = "0.4"
+fs2 = "0.4"
+toml = "0.9"
+tempfile = "3"
+similar = "2"
+ignore = "0.4"
+windows-sys = { version = "0.61", features = ["Win32_Foundation","Win32_Storage_FileSystem","Win32_Security","Win32_System_JobObjects","Win32_System_Threading","Win32_System_IO","Win32_System_Console","Win32_System_Diagnostics_ToolHelp"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = 2
