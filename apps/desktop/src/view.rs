@@ -1,6 +1,10 @@
+use crate::history::{pinned, title as session_title};
 use crate::{Desktop, Pane, Pick, Request, theme::*};
 use agent_core::Mode;
-use gpui::{AnyElement, Div, FontWeight, KeyDownEvent, Window, div, prelude::*, px, rgb};
+use gpui::{
+    AnyElement, Div, ExternalPaths, Focusable, FontWeight, KeyDownEvent, Window, div, prelude::*,
+    px,
+};
 
 impl Desktop {
     fn folder_name(&self) -> String {
@@ -13,7 +17,24 @@ impl Desktop {
 
     fn sidebar(&self, cx: &mut Context<Self>) -> Div {
         let mut history = column().gap(px(3.));
-        for (index, session) in self.sessions.iter().enumerate() {
+        let term = self.filter.read(cx).text().trim().to_lowercase();
+        let mut sessions: Vec<_> = self
+            .sessions
+            .iter()
+            .filter(|s| {
+                term.is_empty()
+                    || session_title(s, &self.prefs).to_lowercase().contains(&term)
+                    || s.workspace.to_string_lossy().to_lowercase().contains(&term)
+            })
+            .collect();
+        sessions.sort_by_key(|s| !pinned(&s.id, &self.prefs));
+        for (index, session) in sessions.into_iter().enumerate() {
+            let title = session_title(session, &self.prefs);
+            let display = if pinned(&session.id, &self.prefs) {
+                format!("★  {title}")
+            } else {
+                title
+            };
             let id = session.id.clone();
             let when = chrono::DateTime::from_timestamp_millis(session.updated_ms)
                 .map(|time| time.with_timezone(&chrono::Local))
@@ -54,7 +75,7 @@ impl Desktop {
                                     .truncate()
                                     .text_size(px(13.))
                                     .text_color(rgb(if active { TEXT } else { SUB }))
-                                    .child(ellipsis(&session.title, 100)),
+                                    .child(ellipsis(&display, 100)),
                             )
                             .child(
                                 row()
@@ -84,6 +105,16 @@ impl Desktop {
                     .h(px(68.))
                     .px(px(7.))
                     .flex_shrink_0()
+                    .when(self.sidebar_open, |r| {
+                        r.child(
+                            button("rail-close", "")
+                                .child(icon(CLOSE, 15., SUB))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.sidebar_open = false;
+                                    cx.notify();
+                                })),
+                        )
+                    })
                     .child(icon(MARK, 29., MINT))
                     .child(
                         div()
@@ -116,6 +147,27 @@ impl Desktop {
                     .child(icon(HISTORY, 17., BLUE))
                     .child("예약 작업")
                     .on_click(cx.listener(|this, _, _, cx| this.show_schedule(None, cx))),
+            )
+            .when(
+                cfg!(windows)
+                    && self.ready
+                    && !self.busy()
+                    && self.setup.is_none()
+                    && self.agenda.is_none(),
+                |rail| {
+                    #[cfg(windows)]
+                    let rail = rail.child(
+                        button("manual-shell", "")
+                            .justify_start()
+                            .px(px(12.))
+                            .child(icon(CODE, 17., BLUE))
+                            .child("직접 셸")
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.manual_open(window, cx)),
+                            ),
+                    );
+                    rail
+                },
             )
             .child(label("프로젝트").mt(px(18.)).mb(px(5.)).px(px(9.)))
             .child(
@@ -158,6 +210,14 @@ impl Desktop {
             )
             .child(
                 div()
+                    .p(px(7.))
+                    .bg(rgb(CANVAS))
+                    .rounded(px(7.))
+                    .mb(px(7.))
+                    .child(self.filter.clone()),
+            )
+            .child(
+                div()
                     .id("sessions")
                     .flex_1()
                     .min_h(px(0.))
@@ -197,6 +257,37 @@ impl Desktop {
                             ),
                     )
                     .child(
+                        row()
+                            .justify_between()
+                            .child(
+                                button(
+                                    "theme",
+                                    if light() {
+                                        "어두운 테마"
+                                    } else {
+                                        "밝은 테마"
+                                    },
+                                )
+                                .on_click(cx.listener(
+                                    |_, _, window, cx| {
+                                        toggle_light();
+                                        window.refresh();
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(button("browse", "파일").on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    this.sidebar_open = false;
+                                    this.request(
+                                        Request::Directory(String::new()),
+                                        "파일 목록 조회 중",
+                                        cx,
+                                    );
+                                },
+                            ))),
+                    )
+                    .child(
                         button("settings", "")
                             .justify_start()
                             .px(px(9.))
@@ -209,12 +300,16 @@ impl Desktop {
             )
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> Div {
+    fn header(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
+        let jump = self
+            .page
+            .jump_label(self.log.len(), self.question.is_some());
+        let show_expand = jump.is_none() && !self.log.is_empty();
         let title = self
             .sessions
             .iter()
             .find(|s| self.session.as_ref() == Some(&s.id))
-            .map(|s| ellipsis(&s.title, 100))
+            .map(|s| ellipsis(&session_title(s, &self.prefs), 100))
             .unwrap_or_else(|| {
                 if self.session.is_some() {
                     "작업 중"
@@ -229,6 +324,14 @@ impl Desktop {
             .border_b_1()
             .border_color(rgb(BORDER))
             .px(px(18.))
+            .when(narrow, |r| {
+                r.child(
+                    button("rail-open", "목록").on_click(cx.listener(|this, _, _, cx| {
+                        this.sidebar_open = true;
+                        cx.notify();
+                    })),
+                )
+            })
             .child(
                 div()
                     .flex_1()
@@ -237,7 +340,22 @@ impl Desktop {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             )
-            .when(!self.log.is_empty(), |r| {
+            .when_some(jump, |r, label| {
+                r.child(
+                    button("latest", "")
+                        .text_color(rgb(MINT))
+                        .child(label)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.page.latest(this.log.len());
+                            this.scroll.scroll_to_bottom();
+                            if this.question.is_some() {
+                                window.focus(&this.composer.focus_handle(cx), cx);
+                            }
+                            cx.notify();
+                        })),
+                )
+            })
+            .when(show_expand, |r| {
                 r.child(
                     button(
                         "history",
@@ -266,7 +384,17 @@ impl Desktop {
                     .px(px(7.))
                     .when(self.pane == Pane::Session, |b| b.bg(rgb(CONTROL)))
                     .child(icon(PANEL_ICON, 17., SUB))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle(Pane::Session, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let title = this
+                            .sessions
+                            .iter()
+                            .find(|s| Some(&s.id) == this.session.as_ref())
+                            .map(|s| session_title(s, &this.prefs))
+                            .unwrap_or_default();
+                        this.rename
+                            .update(cx, |field, cx| field.set(&title, window, cx));
+                        this.toggle(Pane::Session, cx);
+                    })),
             )
     }
 
@@ -390,6 +518,25 @@ impl Desktop {
             );
         }
         let mut composer = column().w_full().max_w(px(800.)).gap(px(10.));
+        if let Some(guard) = &self.desktop_stop {
+            composer = composer.child(if guard.is_cancelled() {
+                row().child(badge("PC 조작 중지됨", RED, CONTROL))
+            } else {
+                row()
+                    .justify_between()
+                    .child(label("전역 중지  Ctrl + Alt + F9").text_color(rgb(GOLD)))
+                    .child(
+                        button("global-stop", "PC 조작 중지")
+                            .text_color(rgb(RED))
+                            .bg(rgb(CONTROL))
+                            .on_click(cx.listener(|this, _, _, _| {
+                                if let Some(guard) = &this.desktop_stop {
+                                    guard.cancel();
+                                }
+                            })),
+                    )
+            });
+        }
         if self.busy() {
             composer = composer.child(
                 row()
@@ -401,11 +548,15 @@ impl Desktop {
                             .flex_1()
                             .text_color(rgb(GOLD)),
                     )
-                    .when(self.control.is_some() && self.approval.is_none(), |r| {
+                    .when(self.control.is_some(), |r| {
                         r.child(label(if self.question.is_some() {
                             "답변 보내기"
                         } else {
-                            "추가 지시 가능"
+                            if self.approval.is_some() {
+                                "추가 지시 시 승인 취소"
+                            } else {
+                                "추가 지시 가능"
+                            }
                         }))
                     }),
             );
@@ -461,21 +612,18 @@ impl Desktop {
                                 .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
                         )
                     })
-                    .when(
-                        !self.busy() || (self.control.is_some() && self.approval.is_none()),
-                        |r| {
-                            r.child(
-                                primary("send", "")
-                                    .size(px(31.))
-                                    .px(px(0.))
-                                    .rounded(px(10.))
-                                    .child(icon(UP, 19., RAIL))
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.submit(window, cx)),
-                                    ),
-                            )
-                        },
-                    ),
+                    .when(!self.busy() || self.control.is_some(), |r| {
+                        r.child(
+                            primary("send", "")
+                                .size(px(31.))
+                                .px(px(0.))
+                                .rounded(px(10.))
+                                .child(icon(UP, 19., RAIL))
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.submit(window, cx)),
+                                ),
+                        )
+                    }),
             );
         composer = composer
             .child(input.child(self.composer.clone()).child(controls))
@@ -488,7 +636,12 @@ impl Desktop {
                     } else {
                         "웹 사용 안 함"
                     }))
-                    .child(label("프로세스 격리 없음")),
+                    .when(self.terminal_live || !self.terminal.is_empty(), |r| {
+                        r.child(button("output", "명령 출력").h(px(21.)).on_click(
+                            cx.listener(|this, _, _, cx| this.toggle(Pane::Terminal, cx)),
+                        ))
+                    })
+                    .child(label("격리 미적용")),
             );
         div()
             .flex()
@@ -502,6 +655,17 @@ impl Desktop {
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
+            "escape" if self.sidebar_open => {
+                self.sidebar_open = false;
+                cx.notify();
+            }
+            "b" if event.keystroke.modifiers.control && self.approval.is_none() => {
+                self.sidebar_open = !self.sidebar_open;
+                cx.notify();
+            }
+            "l" if event.keystroke.modifiers.control => {
+                window.focus(&self.composer.focus_handle(cx), cx)
+            }
             "escape" if self.busy() => self.cancel(cx),
             "escape" if self.setup.is_some() || self.agenda.is_some() => {
                 self.close_settings(window, cx)
@@ -518,7 +682,17 @@ impl Desktop {
 }
 
 impl Render for Desktop {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(windows)]
+        if let Some(manual) = &self.manual {
+            return self.manual_panel(manual, cx);
+        }
+        let panel = self.setup.is_none() && self.agenda.is_none() && self.pane != Pane::Closed;
+        let width = window.viewport_size().width;
+        let narrow = width < px(if panel { 1100. } else { 780. });
+        let sidebar = !narrow || self.sidebar_open;
+        let single = width < px(840.);
+        let show_pane = panel && !(narrow && self.sidebar_open);
         let main = if let Some(setup) = &self.setup {
             self.render_settings(setup, cx)
         } else if let Some(agenda) = &self.agenda {
@@ -531,7 +705,7 @@ impl Render for Desktop {
             };
             column()
                 .size_full()
-                .child(self.header(cx))
+                .child(self.header(narrow, cx))
                 .child(feed)
                 .child(self.composer(cx))
         };
@@ -568,10 +742,24 @@ impl Render for Desktop {
             .font_family("Segoe UI")
             .text_size(px(14.))
             .on_key_down(cx.listener(Self::key))
-            .child(self.sidebar(cx))
-            .child(center.child(div().flex_1().min_h(px(0.)).child(main)))
-            .when(self.setup.is_none() && self.pane != Pane::Closed, |root| {
-                root.child(self.inspector(cx))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                if this.busy() || this.setup.is_some() || this.agenda.is_some() {
+                    return;
+                }
+                if let [path] = paths.0.as_slice() {
+                    this.apply_path(Pick::Attachment, path.clone(), window, cx);
+                } else {
+                    this.message = Some(("한 번에 파일 하나를 첨부하세요.".into(), true));
+                    cx.notify();
+                }
+            }))
+            .when(sidebar, |root| root.child(self.sidebar(cx)))
+            .when(
+                !(single && show_pane) && !(narrow && self.sidebar_open),
+                |root| root.child(center.child(div().flex_1().min_h(px(0.)).child(main))),
+            )
+            .when(show_pane, |root| {
+                root.child(self.inspector(cx).when(single, |p| p.flex_1()))
             })
     }
 }

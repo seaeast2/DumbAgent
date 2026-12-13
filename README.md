@@ -1,5 +1,13 @@
 # DumbAgent
 
+후속 개발판의 [구현 및 검증 현황](docs/follow-up-status.md)과 [심볼 탐색·다중 파일 편집·복구 안내](docs/m10-results.md)를 참고하세요. 정식 출시 조건은 [단계별 계획](docs/dumbagent-follow-up-development-plan.md)에 있습니다.
+
+현재 빌드는 **v0.1.0 실험판**입니다. ZIP에는 모델과 DumbRunner가 들어 있지 않습니다. CLI 대화에서 `/profile`로 등록된 모델 구성을 확인하고 `/profile edit`처럼 선택합니다. 진행 중인 승인은 취소되며 이전 결과와 다음 턴의 예산을 확인한 후 전환합니다. 데스크톱의 직접 셸은 사용자가 별도로 열어 한 줄씩 입력합니다.
+
+[R36 Windows 실험판](docs/follow-up-status.md#r36-배포-후보)에서 [중지와 창 종료 처리](docs/m9-results.md#stream-close)를 수정했습니다. CLI는 R35와 SHA-256이 같습니다. 해당 CLI와 로컬 Qwen3.5 0.8B로 공개 과제 6/6, 심볼 조회 10/10, 편집 9/10, 신규 과제 10/10을 기록했습니다. v0.2.0의 자율 수정 수치 기준을 충족했습니다. [평가 범위와 빌드별 결과](docs/m7-results.md#r35)
+
+R12의 [도구 선택 비교](docs/m8-results.md)와 R13의 [승인 전 수정안 검사](docs/m7-results.md)는 [회귀 시험](docs/follow-up-status.md)에 포함합니다. 이전에 사용한 문제를 새 과제 성적에 합산하지 않습니다. 사용자 지정 검색 서버, 시험 계정 연동과 새 PC 시험은 [보류 항목 인수 계획](docs/dumbagent-deferred-acceptance-plan.md)에 정리했습니다.
+
 Windows에서 DumbRunner를 실행해 프로젝트와 개인 자료를 다루는 Rust 에이전트다. 데스크톱과 CLI가 같은 세션, 파일 도구, 실행 정책을 사용한다. 설계와 평가 기준은 [개발 계획](docs/dumbagent-development-plan.md), 실제 모델 성능과 확인한 범위는 [구현 및 검증 기록](docs/implementation-status.md)에 있다.
 
 ## Windows ZIP으로 시작
@@ -64,6 +72,10 @@ GUI에서는 설정에서 작업 폴더와 러너 경로를 지정하고 진단�
 
 `exec`의 표준 출력에는 최종 답변만 나온다. `--json`을 주면 이벤트를 한 줄씩 쓴다. 대화 중 `/help`, `/chat`, `/read`, `/edit`, `/tools`, `/new`, `/exit`로 제어할 수 있다. 중지는 Ctrl+C다. 종료 코드는 성공 0, 작업 오류 1, 인자·설정 오류 2, 승인 거부·입력 필요 3, 사용자 중지 130이다. 일회성 실행은 승인 요청을 기본 거부한다.
 
+편집할 파일을 한 개로 제한할 때는 `“문서 폴더/교정 자료.txt”만 수정해. 실행하지 마.`처럼 작업 폴더 기준의 상대 경로를 지정한다. 대상이 모호해 파일을 묻는 경우에는 경로만 답해도 된다. 한글과 공백이 있는 경로를 지원한다. 해석한 조건은 턴 시작과 추가 입력의 `contract`에서 확인한다. 자연어 조건을 모두 판별할 수는 없으므로 승인 전에는 실제 변경 경로를 확인한다.
+
+`dumbagent summary 세션ID --workspace .`는 종료된 턴을 순번 범위별로 요약한다. `decisions`에서 추가 지시와 승인 여부를, `failure_seqs`와 `next`에서 실패 지점과 남은 작업을 확인한다. `changes[].comparison`은 당시 기록한 해시와 현재 파일을 비교한 값이다. `matches`는 일치, `different`는 변경, `unavailable`은 접근 불가, `unrecorded`는 과거 해시 없음, `not_checked`는 조회 한도 초과를 뜻한다. 과거 시험은 최신 상태를 보장하지 않는다.
+
 파일 변경 한 건을 미리 검토하고 실행하는 예시다. 첫 실행은 미리보기와 변경 ID를 남기고 종료 코드 3을 반환한다. 변경 내용 전부를 확인한 다음 같은 요청에 `--allow-change`를 사용한다. 프로젝트·파일 경로·도구 인자·원본이나 예상 결과가 달라지면 승인되지 않는다. 프로세스·네트워크·메모 변경에는 이 옵션을 사용할 수 없다.
 
 ```powershell
@@ -94,7 +106,7 @@ $request = '/tool create_file {"path":"review.md","content":"# 검토 기록\n"}
 - 기본 설정은 `%LOCALAPPDATA%\DumbAgent\config.toml`이다. `DUMBAGENT_HOME`을 절대 경로로 지정하면 테스트용 저장 위치를 분리할 수 있다. 앱 데이터는 작업 폴더와 분리한다.
 - 세션 DB는 로컬 평문이다. 16 KiB를 넘는 이벤트 본문은 앱 데이터의 `artifacts`에 별도로 보관하고 SHA-256으로 검증한다. 이 폴더의 합계 한도는 256 MiB다. 대화, 도구 입력, 출력 및 승인 미리보기에 민감한 내용이 포함될 수 있다. API 키를 프롬프트, 명령행, 설정 인자로 넣지 않는다. `delete '세션-ID' --confirm`은 해당 세션 이력을 지운다. 별도 메모와 파일 체크포인트에는 영향을 주지 않는다.
 - 하나의 작업 폴더에 동시에 여러 턴을 실행하지 않는다. 다른 프로그램은 이전 기록을 읽을 수 있다. 비정상 종료 후 확인되지 않은 명령을 자동으로 다시 실행하지 않는다.
-- 외부 프로그램은 현재 Windows 계정 권한으로 실행될 수 있다. 자식 프로세스 회수에는 Job Object를 사용한다. 파일·네트워크 접근을 차단하는 OS 샌드박스는 제공하지 않는다. 신뢰할 수 없는 명령, 빌드 스크립트, MCP 서버는 승인하지 않는다.
+- 외부 프로그램은 현재 Windows 계정 권한으로 실행될 수 있다. 승인된 명령을 취소하거나 시간이 초과되면 해당 Job Object에 남은 프로세스와 직접 자식의 종료를 확인한다. 정리가 확인되지 않으면 오류가 남는다. 파일·네트워크 접근을 차단하는 OS 샌드박스는 제공하지 않는다. 신뢰할 수 없는 명령, 빌드 스크립트, MCP 서버는 승인하지 않는다.
 - 모델 출력은 잘리거나 잘못될 수 있다. 작업 기록에서 원문·변경 파일·테스트 종료 코드를 확인한다. 기본 0.8B의 자동 편집은 초기 목표인 8건을 달성하지 못해 실험 기능으로 둔다.
 
 ## 선택 기능
@@ -125,17 +137,19 @@ executable = 'C:\Users\user\.cargo\bin\cargo.exe'
 args = ["check"]
 ```
 
-- 웹은 `web = true`로 켜고 [SearXNG JSON API](https://docs.searxng.org/dev/search_api.html)를 지원하는 HTTPS 서버를 지정한다. `web_search`는 검색 요약, `fetch_url`은 원문을 조회한다. 요청마다 전송 내용을 확인한다. 비공개 주소, 인증 정보가 포함된 URL과 자동 리다이렉트는 허용하지 않는다.
-- `AGENTS.md`는 프로젝트 루트에서 읽기 대상 파일의 상위 디렉터리 순으로 가져온다. `claude_md = true`이면 해당 디렉터리의 `CLAUDE.md`도 참고한다. 프로젝트 지침에서 권한을 바꿀 수 없다.
+- 웹은 `web = true`로 켠다. 검색은 Ubuntu WSL의 로컬 SearXNG 또는 사용자가 지정한 공개 HTTPS SearXNG를 사용한다. `web_search`는 검색 요약, `fetch_url`은 공개 HTTPS 원문을 조회한다. 요청마다 전송 내용을 확인한다. [WSL 설치 및 설정](docs/m12-web.md)
+- `AGENTS.md`는 프로젝트 루트에서 읽기 대상 파일의 상위 디렉터리 순으로 가져온다. `claude_md = true`이면 해당 디렉터리의 `CLAUDE.md`도 참고한다. 파일당 64 KiB 이내의 읽을 수 있는 UTF-8 지침을 대상으로 하며 하위 경로 탐색 한도는 16단계다. 읽어 온 지침은 문맥 재시도에도 보존한다. 사용자 지시와 지침이 모델 한도에 맞지 않으면 범위를 좁히거나 더 큰 문맥의 모델을 선택한다. 프로젝트 지침에서 권한을 바꿀 수 없다.
 - `load_skill`은 등록된 문서를 읽는다. `run_hook`은 지정한 프로그램과 인자만 실행한다. `after_tools`는 편집 모드에서 해당 도구가 성공할 때 후속 훅 실행 승인을 따로 요청한다. 직접 실행하는 `/tool`은 다른 도구를 자동으로 제안하지 않는다. `mcp_list`와 `mcp_call`은 등록된 표준 입출력 서버에 연결한다. 개인 메모는 프로젝트 단위로 분리한다. 메일과 일정 도구는 초안만 작성한다.
 - `transcribe`와 `analyze`는 미디어 지원 서버가 필요하다. 작업 폴더 안의 상대 경로를 지정한다. `delegate`는 독립된 조회 작업을 최대 3개로 나누고 결과와 근거를 돌려준다.
-- `schedule add --at '2027-01-05T09:00:00+09:00' --every-secs 86400 --max-runs 5 '프로젝트 변경 사항을 정리해 줘'`로 예약한다. 별도 터미널의 `schedule worker`가 실행 중일 때 동작한다. `schedule list`, `schedule logs`, `schedule cancel 'ID'`로 관리한다. 시각은 고정 오프셋 기준이며 서비스 자동 등록은 하지 않는다.
+- `schedule add --at '2027-01-05T09:00:00+09:00' --every-secs 86400 --max-runs 5 '프로젝트 변경 사항을 정리해 줘'`로 예약한다. 고정 간격 대신 지역 시간 기준 반복을 선택할 때는 `--every-secs` 자리에 `--calendar daily`, `weekly`, `monthly` 중 하나를 쓴다. `schedule worker`가 실행 중일 때만 동작한다. `schedule preview`, `pause`, `resume`, `edit`, `status`, `logs`와 `cancel`로 관리한다. [예약 이전과 선택적 로그인 실행](docs/follow-up-status.md)을 먼저 확인한다.
 
 ## 병렬 작업과 PC 연동
 
 - `/tool delegate {"tasks":["설정 읽기 위치 조사","관련 테스트 조사"]}`는 독립적인 읽기 작업을 실행하고 근거를 합친다. 같은 로컬 서버의 추론 요청은 직렬로 처리한다.
-- Git 저장소에서 `worktree_create`를 승인하면 현재 커밋으로 별도 작업 폴더를 만든다. 반환된 경로를 열어 편집한 뒤 원래 폴더에서 `worktree_review`에 작업 트리 ID를 전달한다. 검토가 끝난 파일은 `worktree_apply`에 ID와 상대 경로를 전달해 하나씩 반영한다. 한쪽이라도 검토 후 바뀌면 다시 검토한다. 원본의 커밋하지 않은 변경은 새 폴더에 복제되지 않는다.
+- Git 저장소에서 `worktree_create`를 승인하면 현재 커밋으로 별도 작업 폴더를 만든다. 원본의 커밋하지 않은 변경은 사용자가 선택해 가져올 수 있다. 검토 후 `worktree_apply`에 ID와 상대 경로 하나 또는 선택한 경로 목록을 전달한다. 한쪽이라도 검토 뒤 바뀌면 다시 검토한다.
+- [검사한 대안 전체를 적용](docs/m14-results.md)할 때는 `worktree_check`와 `worktree_review`를 차례로 실행한다. 검토 결과의 `verified`가 참이면 `verified_paths` 전체를 `paths`로 전달하고 `verified: true`를 지정한다. 생략하면 일반 수동 선택이므로 검사한 구성 전체와 일치한다는 보장은 없다.
 - Windows 조작은 기본으로 꺼져 있다. 사용자 설정의 `[desktop_actions]`에서 `allowed_hosts`에 HTTPS 호스트를 등록하고 웹 사용을 켜면 `desktop_open_url`로 승인한 페이지를 기본 브라우저에서 열 수 있다. 이후 브라우저에서 사용하는 로그인 상태와 리다이렉트에 주의한다. `allowed_apps`에 실행 파일 절대 경로, `allowed_windows`에 허용할 창 핸들을 함께 등록하면 `desktop_focus`와 `desktop_scroll`을 사용할 수 있다. 승인 화면에는 대상 정보와 예정 동작이 표시된다. 창의 픽셀을 캡처하거나 키를 입력하는 기능은 없다.
+- [전용 브라우저의 시험 영역](docs/m13-results.md)은 별도로 준비한 로컬 WebDriver와 Firefox, 등록한 공개 HTTPS 호스트·요소 ID를 사용한다. `browser_scroll = true`로 허용한 경우에만 표시된 시험 영역을 승인마다 최대 40 CSS 픽셀 이동할 수 있다. `Ctrl + Alt + F9`로 추가 조작을 중지한다. 실제 Firefox 전체 경로는 아직 검증하지 않았다.
 
 ## 소스 저장소에서 검증
 

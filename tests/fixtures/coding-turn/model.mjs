@@ -50,7 +50,8 @@ function checkFiles(text) {
 }
 
 const commandPreview = [
-  '격리 없음 · 사용자 권한으로 파일 변경 및 네트워크 접근 가능 · 120초 제한',
+  '파일 쓰기 격리 없음 · 네트워크 격리 없음 · 120초 제한',
+  '자식 회수 ' + (process.platform === 'win32' ? 'Windows Job Object' : '프로세스 그룹 (최선형)') + ' · CPU 사용자 시간 제한 없음 · 메모리 제한 없음',
   '작업 폴더 ' + toNamespacedPath(root),
   '실행 파일 ' + test.args.program,
   '인자 ' + JSON.stringify(test.args.args),
@@ -223,7 +224,7 @@ try {
         assert.equal(step,4);
         assert.equal(event.text,[
           answer,'','적용한 파일  parser.cjs',
-          '테스트 명령  ' + test.args.program + ' ' + JSON.stringify(test.args.args) + ' · 종료 코드 0'
+          '테스트 명령  ' + test.args.program + ' ' + JSON.stringify(test.args.args) + ' · 종료 코드 0 · 1건 통과'
         ].join('\n'));
         answers++;
         break;

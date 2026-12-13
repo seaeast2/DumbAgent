@@ -1,10 +1,12 @@
+mod data;
+mod profiles;
 mod schedule;
 use agent_core::{EventData, Mode, Status};
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use dumbagent_runtime::{Config, Runtime};
 use std::{
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     path::PathBuf,
     process::ExitCode,
 };
@@ -36,11 +38,19 @@ struct Options {
     edit: bool,
     #[arg(long, global = true)]
     json: bool,
+    /// Show plain chat as it arrives. Process output is marked separately on stderr.
+    #[arg(long, global = true, conflicts_with = "json")]
+    stream: bool,
 }
 #[derive(Subcommand)]
 enum Command {
     /// Check the runner and run a small inference.
-    Doctor,
+    Doctor {
+        #[arg(long)]
+        fast: bool,
+        #[arg(long,default_value_t=180,value_parser=clap::value_parser!(u64).range(1..=1800))]
+        timeout_secs: u64,
+    },
     /// Interactive conversation. Type /help for shortcuts.
     Chat,
     /// Single noninteractive turn.
@@ -56,6 +66,12 @@ enum Command {
         session: String,
     },
     Sessions,
+    /// Rebuild a source-linked summary through the last complete turn.
+    Summary {
+        session: String,
+        #[arg(long)]
+        through: Option<u64>,
+    },
     History {
         session: String,
         #[arg(long, default_value_t = 0)]
@@ -79,10 +95,19 @@ enum Command {
         #[arg(long)]
         confirm: bool,
     },
+    /// Review a completed checkpoint. Use --confirm to permanently drop its restore data.
+    ForgetCheckpoint {
+        checkpoint: String,
+        #[arg(long)]
+        confirm: bool,
+    },
     Tools,
     /// Add, inspect and run read-only schedules.
     #[command(subcommand)]
     Schedule(schedule::Schedule),
+    /// Inspect, back up or restore data without starting the runner or worker.
+    #[command(subcommand)]
+    Data(data::Data),
     /// Show user configuration or save supplied connection options.
     Config {
         #[arg(long)]
@@ -97,6 +122,12 @@ fn print_json(value: impl serde::Serialize) -> Result<()> {
     stdout.flush()?;
     Ok(())
 }
+fn write_delta(text: &str) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    out.write_all(text.as_bytes())?;
+    out.flush()
+}
+
 fn untrusted(text: &str) -> String {
     text.chars()
         .filter(|c| {
@@ -108,7 +139,10 @@ fn untrusted(text: &str) -> String {
 
 struct Client {
     rt: Runtime,
+    startup: dumbagent_runtime::RunnerConfig,
+    pending_profile: Option<String>,
     json: bool,
+    stream: bool,
     mode: Mode,
     session: Option<String>,
     lines: Lines<BufReader<Stdin>>,
@@ -127,20 +161,66 @@ impl Client {
         };
         self.session = Some(handle.session_id.clone());
         let mut missing_input = false;
+        let mut visible = String::new();
         loop {
             let event = tokio::select! {
+                biased;
                 _=tokio::signal::ctrl_c()=>{handle.control.cancel();continue},
+                // Always drain the bounded channels, even in quiet or JSON mode.
+                // A final event follows all deltas and must not print the answer twice.
+                Some(delta)=handle.deltas.recv()=>{
+                    if self.stream{
+                        let clean=untrusted(&delta);
+                        if let Err(err)=write_delta(&clean){
+                            handle.control.cancel();
+                            return Err(err.into());
+                        }
+                        visible.push_str(&clean);
+                    }
+                    continue
+                },
+                Some(chunk)=handle.terminal.recv()=>{
+                    if self.stream{
+                        for line in untrusted(&chunk).lines(){eprintln!("프로세스 │ {line}");}
+                    }
+                    continue
+                },
                 e=handle.events.recv()=>e.context("작업이 종료 기록 없이 중단되었습니다")?,
             };
             if self.json {
                 print_json(&event)?;
             }
             match event.data {
-                EventData::TurnStarted { .. } if !self.json => {
+                EventData::TurnStarted { contract, .. } if !self.json => {
+                    if let Some(plan) = contract {
+                        eprintln!("작업 · {}", untrusted(&plan.steps.join(" → ")));
+                        for item in plan.forbidden {
+                            eprintln!("제약 · {}", untrusted(&item));
+                        }
+                    }
                     eprintln!("세션 {}", event.session_id)
                 }
                 EventData::ModelStarted { model } if !self.json => {
                     eprintln!("추론 · {}", untrusted(&model))
+                }
+                EventData::ModelFinished {
+                    queue_ms,
+                    stats,
+                    elapsed_ms,
+                    ..
+                } if !self.json => {
+                    let measured = |key: &str| {
+                        stats
+                            .as_ref()
+                            .and_then(|v| v[key].as_f64())
+                            .map_or_else(|| "미측정".to_owned(), |v| format!("{v:.1}ms"))
+                    };
+                    eprintln!(
+                        "총 {elapsed_ms}ms · 클라이언트 대기 {queue_ms}ms · 서버 대기 {} · 로드 {} · 서버 첫 토큰 {}",
+                        measured("queue_ms"),
+                        measured("text_load_ms"),
+                        measured("ttft_ms")
+                    );
                 }
                 EventData::Note { text } if !self.json => eprintln!("{}", untrusted(&text)),
                 EventData::ToolStarted { call, .. } if !self.json => {
@@ -173,6 +253,10 @@ impl Client {
                             r=self.line(&question)=>r?,
                         };
                         if let Some(answer) = answer {
+                            if self.defer_switch(&answer) {
+                                handle.control.cancel();
+                                continue;
+                            }
                             handle.control.answer(question_id, answer)
                         } else {
                             handle.control.cancel()
@@ -209,7 +293,14 @@ impl Client {
                         );
                         tokio::select! {
                             _=tokio::signal::ctrl_c()=>{handle.control.cancel();continue},
-                            r=self.line("이번 한 번만 허용하시겠습니까? [y/N] ")=>r?.is_some_and(|s|s.trim().eq_ignore_ascii_case("y")),
+                            r=self.line("이번 한 번만 허용하시겠습니까? [y/N] ")=>{
+                                let answer=r?.unwrap_or_default();
+                                if self.defer_switch(&answer){
+                                    handle.control.cancel();
+                                    continue;
+                                }
+                                answer.trim().eq_ignore_ascii_case("y")
+                            },
                         }
                     } else {
                         if !self.json
@@ -221,8 +312,27 @@ impl Client {
                     };
                     handle.control.approve(approval_id, allow);
                 }
-                EventData::AnswerReady { text } if !self.json => println!("{}", untrusted(&text)),
-                EventData::TurnEnded { status, message } => {
+                EventData::AnswerReady { text } if !self.json => {
+                    let answer = untrusted(&text);
+                    println!("{}", answer.strip_prefix(&visible).unwrap_or(&answer));
+                    visible.clear();
+                }
+                EventData::TurnEnded {
+                    status,
+                    message,
+                    outcome,
+                } => {
+                    if !visible.is_empty() {
+                        println!();
+                        eprintln!("응답 중단 · 위 내용은 부분 응답입니다");
+                    }
+                    if !self.json
+                        && let Some(outcome) = outcome
+                    {
+                        for item in outcome.outstanding {
+                            eprintln!("미해결 · {}", untrusted(&item));
+                        }
+                    }
                     if !self.json && status != Status::Success {
                         eprintln!("{}", untrusted(&message))
                     }
@@ -251,7 +361,9 @@ impl Client {
                 match e.data {
                     EventData::TurnStarted { prompt, .. } => eprintln!("> {}", untrusted(&prompt)),
                     EventData::AnswerReady { text } => println!("{}", untrusted(&text)),
-                    EventData::TurnEnded { status, message } if status != Status::Success => {
+                    EventData::TurnEnded {
+                        status, message, ..
+                    } if status != Status::Success => {
                         eprintln!("{}", untrusted(&message))
                     }
                     _ => {}
@@ -267,8 +379,14 @@ impl Client {
                 "" => continue,
                 "/exit" | "/quit" => return Ok(0),
                 "/help" => eprintln!(
-                    "/chat 대화 · /read 조회 · /edit 승인 후 편집 · /tools 도구 목록 · /tool 이름 {{JSON}} · /new 새 대화 · /exit 종료"
+                    "/chat 대화 · /read 조회 · /edit 승인 후 편집 · /profile [chat|search|edit|media|default] 모델 · /tools 도구 목록 · /tool 이름 {{JSON}} · /new 새 대화 · /exit 종료"
                 ),
+                "/profile" => self.list_profiles(),
+                arg if arg.starts_with("/profile ") => {
+                    if let Err(err) = self.choose_profile(arg[9..].trim()).await {
+                        eprintln!("{}", untrusted(&err.to_string()));
+                    }
+                }
                 "/chat" => self.mode = Mode::Chat,
                 "/read" => self.mode = Mode::ReadOnly,
                 "/edit" => self.mode = Mode::Edit,
@@ -282,14 +400,23 @@ impl Client {
                     if let Err(e) = self.run_turn(line, true).await {
                         eprintln!("{e:#}")
                     }
+                    if let Some(name) = self.pending_profile.take()
+                        && let Err(err) = self.choose_profile(&name).await
+                    {
+                        eprintln!("{}", untrusted(&err.to_string()));
+                    }
                 }
             }
         }
     }
     async fn execute(&mut self, action: Command) -> Result<u8> {
         match action {
-            Command::Doctor => {
-                let report = self.rt.diagnose().await?;
+            Command::Doctor { fast, timeout_secs } => {
+                let cancel = tokio_util::sync::CancellationToken::new();
+                let report = tokio::select! {
+                    r=self.rt.diagnose_with((!fast).then_some(timeout_secs),cancel.clone())=>r?,
+                    _=tokio::signal::ctrl_c()=>{cancel.cancel();return Ok(130)}
+                };
                 if self.json {
                     print_json(serde_json::json!({"ok":true,"report":report}))?
                 } else {
@@ -312,6 +439,11 @@ impl Client {
                     }
                 }
             }
+            Command::Summary { session, through } => {
+                for item in self.rt.summarize(&session, through)? {
+                    print_json(item)?;
+                }
+            }
             Command::History { session, after } => {
                 for e in self.rt.history_after(&session, after)? {
                     print_json(e)?
@@ -320,8 +452,17 @@ impl Client {
             Command::Export { session } => println!("{}", self.rt.export(&session)?),
             Command::Fork { session, through } => println!("{}", self.rt.fork(&session, through)?),
             Command::Delete { session, confirm } => {
+                eprintln!(
+                    "세션과 요약, 다른 분기에서 쓰지 않는 산출물을 삭제합니다. 프로젝트 기억, 메모, 웹 보관본, 체크포인트와 별도 백업은 유지합니다."
+                );
                 ensure!(confirm, "세션 삭제는 --confirm이 필요합니다");
                 self.rt.delete(&session)?
+            }
+            Command::ForgetCheckpoint {
+                checkpoint,
+                confirm,
+            } => {
+                println!("{}", self.rt.retire_checkpoint(&checkpoint, confirm)?)
             }
             Command::Restore {
                 checkpoint,
@@ -339,20 +480,43 @@ impl Client {
                     }
                 }
             }
-            Command::Config { .. } | Command::Schedule(_) => unreachable!(),
+            Command::Config { .. } | Command::Schedule(_) | Command::Data(_) => unreachable!(),
         }
         Ok(0)
     }
 }
 
 async fn run(opts: Options) -> Result<u8> {
+    if let Command::Data(action) = opts.action {
+        return data::run(action);
+    }
     let mut config = Config::load()?;
+    // A binary/config explicitly selected for a single invocation must not be
+    // replaced by the saved purpose profile when no model ID was specified.
+    if (opts.runner.is_some() || opts.runner_config.is_some())
+        && matches!(
+            &opts.action,
+            Command::Chat | Command::Exec { .. } | Command::Resume { .. }
+        )
+    {
+        config.runner.profiles.clear();
+    }
+    if opts.stream
+        && matches!(
+            &opts.action,
+            Command::Chat | Command::Exec { .. } | Command::Resume { .. }
+        )
+    {
+        config.runner.features.stream_text = true;
+    }
     if let Some(exe) = opts.runner {
-        config.runner.exe = exe.canonicalize()?;
+        config.runner.exe = exe.canonicalize().context("DumbRunner 실행 파일을 찾을 수 없습니다. --runner와 --runner-config 경로를 확인하거나 실행 중인 로컬 서버의 --endpoint를 지정하세요.")?;
         config.runner.endpoint = None;
     }
     if let Some(path) = opts.runner_config {
-        config.runner.config = path.canonicalize()?
+        config.runner.config = path
+            .canonicalize()
+            .context("DumbRunner 모델 설정 파일의 --runner-config 경로를 확인하세요.")?
     }
     if let Some(endpoint) = opts.endpoint {
         config.runner.endpoint = Some(endpoint)
@@ -378,7 +542,7 @@ async fn run(opts: Options) -> Result<u8> {
     }
     let session = match &opts.action {
         Command::Exec { session, .. } => session.clone(),
-        Command::Resume { session } => Some(session.clone()),
+        Command::Resume { session } | Command::Summary { session, .. } => Some(session.clone()),
         _ => None,
     };
     if let Some(id) = &session
@@ -392,10 +556,22 @@ async fn run(opts: Options) -> Result<u8> {
             .context("세션을 찾을 수 없습니다")?
             .workspace;
     }
-    let rt = Runtime::open(config)?;
+    let mut rt = Runtime::open(config)?;
+    if matches!(&opts.action, Command::Chat | Command::Resume { .. })
+        && std::io::stdin().is_terminal()
+        && opts.edit
+        && (!rt.config.desktop_actions.allowed_apps.is_empty()
+            || !rt.config.desktop_actions.allowed_hosts.is_empty())
+        && let Err(err) = rt.enable_desktop()
+    {
+        eprintln!("PC 조작 비활성 · {}", untrusted(&err.to_string()));
+    }
     let mut client = Client {
+        startup: rt.config.runner.clone(),
+        pending_profile: None,
         rt,
         json: opts.json,
+        stream: opts.stream,
         session,
         mode: if opts.edit {
             Mode::Edit
@@ -418,8 +594,8 @@ async fn run(opts: Options) -> Result<u8> {
 #[tokio::main]
 async fn main() -> ExitCode {
     let opts = Options::parse();
-    let config_error =
-        Config::load().is_err() || opts.workspace.as_ref().is_some_and(|p| !p.is_dir());
+    let config_error = !matches!(&opts.action, Command::Data(_))
+        && (Config::load().is_err() || opts.workspace.as_ref().is_some_and(|p| !p.is_dir()));
     match run(opts).await {
         Ok(code) => ExitCode::from(code),
         Err(err) => {

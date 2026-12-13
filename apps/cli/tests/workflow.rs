@@ -79,6 +79,55 @@ fn content(path: &Path) -> String {
 }
 
 #[test]
+fn missing_runner_explains_both_connection_options() {
+    let p = Project::new();
+    let out = p
+        .cli()
+        .args(["doctor", "--fast", "--runner"])
+        .arg(p.root.join("없는 러너.exe"))
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let message = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        message.contains("DumbRunner")
+            && message.contains("--runner-config")
+            && message.contains("--endpoint")
+    );
+}
+
+#[test]
+fn profile_switch_cancels_pending_approval_and_keeps_session() {
+    let p = Project::new();
+    let original = content(&p.root);
+    let events = p.chat("/tool apply_patch {\"path\":\"config.rs\",\"old\":\"parse_config\",\"new\":\"mutate\"}\n/profile default\ny\n/tool search_text {\"query\":\"parse_config\"}\n/exit\n");
+    assert_eq!(content(&p.root), original);
+    assert_eq!(
+        events.iter().filter(|e| e["type"] == "turn_ended").count(),
+        2
+    );
+    assert!(
+        events
+            .iter()
+            .all(|e| e["session_id"] == events[0]["session_id"])
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e["type"] == "turn_ended" && e["status"] == "cancelled")
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|e| e["type"] == "tool_started" && e["call"]["name"] == "apply_patch")
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e["type"] == "tool_finished" && e["result"]["success"] == true)
+    );
+}
+#[test]
 fn direct_local_session_and_cli_output() {
     let p = Project::new();
     let prompt = r#"/tool search_text {"query":"parse_config"}"#;
@@ -132,6 +181,72 @@ fn no_unattended_writes_and_restore_preserves_newer_work() {
     let restore = p.cli().args(["restore", id, "--confirm"]).output().unwrap();
     assert!(!restore.status.success());
     assert_eq!(content(&p.root), "user edit");
+    // The failed restore marked a conflict. Preserve the recovery payload.
+    let conflict = p
+        .cli()
+        .args(["forget-checkpoint", id, "--confirm"])
+        .output()
+        .unwrap();
+    assert!(!conflict.status.success());
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("충돌"));
+    assert_eq!(content(&p.root), "user edit");
+}
+
+#[test]
+fn retiring_a_committed_checkpoint_never_changes_the_workspace() {
+    let p = Project::new();
+    let events = p.chat("/tool apply_patch {\"path\":\"config.rs\",\"old\":\"parse_config\",\"new\":\"parse_file\"}\ny\n/exit\n");
+    let id = events
+        .iter()
+        .find_map(|e| e["result"]["checkpoint"].as_str())
+        .unwrap();
+    let preview = p.cli().args(["forget-checkpoint", id]).output().unwrap();
+    assert!(preview.status.success());
+    assert!(String::from_utf8_lossy(&preview.stdout).contains("--confirm"));
+    let retired = p
+        .cli()
+        .args(["forget-checkpoint", id, "--confirm"])
+        .output()
+        .unwrap();
+    assert!(retired.status.success());
+    let replay = p
+        .cli()
+        .args(["forget-checkpoint", id, "--confirm"])
+        .output()
+        .unwrap();
+    assert!(!replay.status.success());
+    assert_eq!(content(&p.root), "// 입력\r\nfn parse_file() { }\r\n");
+}
+
+#[test]
+fn private_draft_is_reviewable_live_but_absent_from_reopened_history() {
+    let p = Project::new();
+    let marker = "private-draft-2891";
+    let action = json!({
+        "id":"회의", "status":"editing",
+        "draft":{"kind":"email","to":["team@example.org"],"subject":"회의","body":marker}
+    });
+    let events = p.chat(&format!(
+        "/tool save_draft {action}\ny\n/tool list_drafts {{}}\n/exit\n"
+    ));
+    assert!(events.iter().any(|e| e["type"] == "approval_requested"
+        && e["preview"].as_str().is_some_and(|s| s.contains(marker))));
+    assert!(
+        events.iter().any(|e| e["type"] == "answer_ready"
+            && e["text"].as_str().is_some_and(|s| s.contains(marker)))
+    );
+    let id = events[0]["session_id"].as_str().unwrap();
+    let persisted = p.lines(&["history", id], 0);
+    assert_eq!(
+        persisted
+            .iter()
+            .filter(|e| e["type"] == "turn_ended")
+            .count(),
+        2
+    );
+    let history = serde_json::to_string(&persisted).unwrap();
+    assert!(!history.contains(marker));
+    assert!(!history.contains("team@example.org"));
 }
 
 #[test]

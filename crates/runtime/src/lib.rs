@@ -1,13 +1,25 @@
 //! Composition root shared by the terminal and desktop applications.
+mod audio;
+pub mod backup;
+#[cfg(windows)]
+mod credentials;
 mod desktop_actions;
+pub mod diagnostics;
 mod extensions;
 mod guidance;
+mod import;
+pub use import::AttachmentReview;
 mod worktree;
 pub use desktop_actions::ActionPolicy;
+mod drafts;
 mod mcp;
+pub use mcp::RemoteServer;
+mod memory;
+mod research;
 mod review;
 pub mod schedule;
 mod web;
+mod web_cache;
 pub use agent_core::SessionSummary;
 use agent_core::{
     Agent, AgentHandle, Event, Limits, Mode, ModelInfo, ModelProvider, ModelReply, ModelRequest,
@@ -23,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, env, fs, io::Write, path::PathBuf, sync::Arc};
 use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
+pub use web::LOCAL_SEARXNG_ENDPOINT;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,15 +48,22 @@ pub struct Program {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub account_credentials: Vec<diagnostics::CredentialRef>,
+    pub language_servers: Vec<dumbagent_tools::LanguageServer>,
+    pub process_requirements: dumbagent_tools::ProcessRequirements,
     pub runner: RunnerConfig,
     pub workspace: PathBuf,
     pub data_dir: PathBuf,
     pub web: bool,
+    pub web_cache_days: u16,
     pub search_endpoint: Option<String>,
     pub claude_md: bool,
     pub trusted_git: Vec<PathBuf>,
     pub desktop_actions: ActionPolicy,
     pub mcp: BTreeMap<String, Program>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub remote_mcp: BTreeMap<String, RemoteServer>,
     pub hooks: BTreeMap<String, Program>,
     pub after_tools: BTreeMap<String, String>,
     pub skills: BTreeMap<String, PathBuf>,
@@ -65,15 +85,20 @@ fn home() -> PathBuf {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            account_credentials: Vec::new(),
             runner: RunnerConfig::default(),
+            process_requirements: Default::default(),
+            language_servers: vec![],
             workspace: env::current_dir().unwrap_or_default(),
             data_dir: home(),
             web: false,
+            web_cache_days: 0,
             search_endpoint: None,
             claude_md: false,
             trusted_git: vec![],
             desktop_actions: ActionPolicy::default(),
             mcp: BTreeMap::new(),
+            remote_mcp: BTreeMap::new(),
             hooks: BTreeMap::new(),
             after_tools: BTreeMap::new(),
             skills: BTreeMap::new(),
@@ -102,6 +127,7 @@ impl Config {
         let path = Self::path();
         ensure!(path.is_absolute(), "설정 경로는 절대 경로여야 합니다");
         fs::create_dir_all(home())?;
+        let _usage = dumbagent_store::data_lease(&home(), false)?;
         let mut temp = tempfile::NamedTempFile::new_in(home())?;
         temp.write_all(toml::to_string_pretty(self)?.as_bytes())?;
         temp.as_file().sync_all()?;
@@ -112,10 +138,14 @@ impl Config {
 
 #[derive(Clone)]
 pub struct Runtime {
+    sources: Arc<research::Sources>,
+    desktop: Option<Arc<desktop_actions::StopGuard>>,
     pub config: Config,
     store: Arc<Store>,
     local: LocalTools,
     runner: Arc<OnceCell<Arc<Runner>>>,
+    profiles: Arc<BTreeMap<String, Arc<OnceCell<Arc<Runner>>>>>,
+    active: Arc<std::sync::RwLock<Option<ModelInfo>>>,
 }
 impl Runtime {
     pub fn open(mut config: Config) -> Result<Self> {
@@ -152,8 +182,21 @@ impl Runtime {
         let local = LocalTools::with_checkpoints(
             config.workspace.clone(),
             config.data_dir.join("checkpoints"),
-        )?;
+        )?
+        .with_process_requirements(config.process_requirements)
+        .with_language_servers(config.language_servers.clone());
         Ok(Self {
+            sources: Default::default(),
+            desktop: None,
+            profiles: Arc::new(
+                config
+                    .runner
+                    .profiles
+                    .keys()
+                    .map(|key| (key.clone(), Arc::new(OnceCell::new())))
+                    .collect(),
+            ),
+            active: Default::default(),
             config,
             store,
             local,
@@ -166,12 +209,31 @@ impl Runtime {
     pub fn history(&self, session: &str) -> Result<Vec<Event>> {
         self.store.history(session, 0)
     }
+    pub fn local(&self) -> &LocalTools {
+        &self.local
+    }
+    pub fn history_page(&self, id: &str, after: u64, limit: usize) -> Result<Vec<Event>> {
+        self.store.history_page(id, after, limit)
+    }
+    pub fn history_heads(&self, id: &str, before: Option<u64>, limit: usize) -> Result<Vec<Event>> {
+        self.store.history_heads(id, before, limit)
+    }
+    pub fn history_event(&self, id: &str, seq: u64) -> Result<Event> {
+        self.store.history_event(id, seq)
+    }
+    pub fn history_tail(&self, id: &str, limit: usize) -> Result<Vec<Event>> {
+        self.store.history_tail(id, limit)
+    }
     pub fn history_after(&self, session: &str, seq: u64) -> Result<Vec<Event>> {
         self.store.history(session, seq)
     }
     pub fn restore(&self, id: &str) -> Result<String> {
         let _lock = self.store.workspace_lock(&self.config.workspace)?;
         self.local.restore(id)
+    }
+    pub fn retire_checkpoint(&self, id: &str, confirm: bool) -> Result<String> {
+        let _lock = self.store.workspace_lock(&self.config.workspace)?;
+        self.local.retire_checkpoint(id, confirm)
     }
     pub fn fork(&self, session: &str, through_seq: Option<u64>) -> Result<String> {
         self.store.fork(session, through_seq)
@@ -180,7 +242,16 @@ impl Runtime {
         Ok(serde_json::to_string_pretty(&self.history(session)?)?)
     }
     pub fn delete(&self, session: &str) -> Result<()> {
-        self.store.delete(session)
+        self.store.delete(session)?;
+        if let Some(runner) = self.runner.get() {
+            runner.invalidate_prefix();
+        }
+        for profile in self.profiles.values() {
+            if let Some(runner) = profile.get() {
+                runner.invalidate_prefix();
+            }
+        }
+        Ok(())
     }
     pub fn specs(&self) -> Vec<ToolSpec> {
         extensions::Tools(self.clone()).specs()
@@ -195,9 +266,24 @@ impl Runtime {
             .await
             .cloned()
     }
+    pub fn model_info(&self) -> Option<ModelInfo> {
+        self.active
+            .read()
+            .ok()?
+            .clone()
+            .or_else(|| self.runner.get().map(|r| r.info()))
+    }
     pub async fn diagnose(&self) -> Result<String> {
+        self.diagnose_with(Some(180), CancellationToken::new())
+            .await
+    }
+    pub async fn diagnose_with(
+        &self,
+        probe: Option<u64>,
+        cancel: CancellationToken,
+    ) -> Result<String> {
         let runner = self.connect().await?;
-        let report = runner.diagnose().await?;
+        let report = runner.diagnose_with(probe, cancel).await?;
         Ok(format!(
             "{report}\n작업 폴더 {}\n세션 DB {}\n웹 {} · 셸 OS 격리 미적용 · 외부 프로세스는 건별 승인 필요",
             self.config.workspace.display(),
@@ -210,6 +296,12 @@ impl Runtime {
         ))
     }
     pub async fn shutdown(&self) {
+        self.close_browser().await;
+        for cell in self.profiles.values() {
+            if let Some(r) = cell.get() {
+                r.shutdown().await;
+            }
+        }
         if let Some(runner) = self.runner.get() {
             runner.shutdown().await;
         }
@@ -231,6 +323,33 @@ impl Runtime {
                 "다른 프로젝트의 세션입니다"
             );
         }
+        self.prepare_agent(&prompt, mode)
+            .await?
+            .start(session, prompt, mode)
+    }
+
+    // A worker can wait for model startup without holding the schedule
+    // state lock, then recheck the occurrence immediately before dispatch.
+    async fn prepare_agent(&self, prompt: &str, mode: Mode) -> Result<Agent> {
+        let mut turn_runtime = self.clone();
+        turn_runtime.sources = Default::default();
+        let purpose =
+            if prompt.starts_with("/tool transcribe ") || prompt.starts_with("/tool analyze ") {
+                "media"
+            } else {
+                match mode {
+                    Mode::Chat => "chat",
+                    Mode::ReadOnly => "search",
+                    Mode::Edit => "edit",
+                }
+            };
+        if self.config.runner.model.is_none()
+            && self.config.runner.endpoint.is_none()
+            && let Some(cell) = self.profiles.get(purpose)
+        {
+            turn_runtime.runner = cell.clone();
+            turn_runtime.config.runner = self.config.runner.for_task(purpose);
+        }
         let model: Arc<dyn ModelProvider> = if prompt.starts_with("/tool ")
             && !matches!(
                 prompt.split_whitespace().nth(1),
@@ -238,12 +357,16 @@ impl Runtime {
             ) {
             Arc::new(Direct)
         } else {
-            self.connect().await?
+            let runner = turn_runtime.connect().await?;
+            if let Ok(mut current) = self.active.write() {
+                *current = Some(runner.info());
+            }
+            runner
         };
         let instructions = self.guidance("");
-        let agent = Agent {
+        Ok(Agent {
             model,
-            tools: Arc::new(extensions::Tools(self.clone())),
+            tools: Arc::new(extensions::Tools(turn_runtime)),
             store: self.store.clone(),
             workspace: self.config.workspace.clone(),
             instructions,
@@ -252,8 +375,7 @@ impl Runtime {
                 max_tokens: self.config.max_tokens,
                 timeout: std::time::Duration::from_secs(self.config.timeout_secs),
             },
-        };
-        agent.start(session, prompt, mode)
+        })
     }
 }
 

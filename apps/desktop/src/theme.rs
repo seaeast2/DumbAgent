@@ -1,5 +1,5 @@
 //! A small set of stroke icons and shared metrics for the three panes.
-use gpui::{Div, FontWeight, Stateful, Svg, div, prelude::*, px, rgb, svg};
+use gpui::{Div, FontWeight, Stateful, Svg, div, prelude::*, px, svg};
 
 pub const CANVAS: u32 = 0x17191e;
 pub const RAIL: u32 = 0x121419;
@@ -15,6 +15,47 @@ pub const TINT: u32 = 0x1d3838;
 pub const BLUE: u32 = 0xaac6ff;
 pub const GOLD: u32 = 0xf1c889;
 pub const RED: u32 = 0xf7a09a;
+
+thread_local! {
+    static LIGHT: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};
+}
+
+pub fn light() -> bool {
+    LIGHT.get()
+}
+pub fn toggle_light() {
+    LIGHT.set(!light());
+}
+
+pub fn rgb(color: u32) -> gpui::Rgba {
+    gpui::rgb(if light() {
+        match color {
+            CANVAS => 0xf7f9fc,
+            RAIL => 0xecf0f5,
+            PANEL => 0xffffff,
+            CONTROL => 0xe1e8f2,
+            HOVER => 0xcddae9,
+            BORDER => 0xc0ccda,
+            TEXT => 0x142036,
+            SUB => 0x33455c,
+            MUTED => 0x536781,
+            MINT => 0x00665a,
+            TINT => 0xd8f3e9,
+            BLUE => 0x184f9f,
+            GOLD => 0x835400,
+            RED => 0x9b2633,
+            0x4a2c32 | 0x412a30 => 0xffe7e4,
+            0xaff4e4 => 0x005249,
+            0x3c424d => 0xb9c4d2,
+            0x858a94 => 0x637389,
+            0x324d6a => 0xc2dbff,
+            0xa4c4ff => 0x184f9f,
+            _ => color,
+        }
+    } else {
+        color
+    })
+}
 
 pub const MARK: &str = "M4 4h7a8 8 0 0 1 0 16H4M4 8l4 4-4 4M11 15h3";
 pub const ADD: &str = "M12 5v14M5 12h14";
@@ -71,6 +112,9 @@ pub fn label(text: impl Into<gpui::SharedString>) -> Div {
 fn button_base(id: impl Into<gpui::ElementId>, text: &'static str) -> Stateful<Div> {
     row()
         .id(id)
+        .focusable()
+        .tab_stop(true)
+        .focus_visible(|s| s.border_1().border_color(rgb(BLUE)))
         .justify_center()
         .h(px(32.))
         .px(px(11.))

@@ -4,7 +4,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+default = []
+pdf-text = ["dep:flate2"]
+web-audit = []
+
 [dependencies]
+flate2 = { version = "1", optional = true }
 agent-core.workspace = true
 dumbagent-runner.workspace = true
 dumbagent-tools.workspace = true
@@ -12,7 +18,8 @@ dumbagent-store.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# Retain original draft key order to look up pre-canonical desktop receipts.
+serde_json = { workspace = true, features = ["preserve_order"] }
 tokio.workspace = true
 tokio-util.workspace = true
 reqwest.workspace = true
@@ -22,6 +29,12 @@ uuid.workspace = true
 toml.workspace = true
 chrono = { workspace = true, features = ["serde"] }
 jsonschema = {version="0.37",default-features=false}
-windows-sys = { workspace = true, features = ["Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_System_Com"] }
+windows-sys = { workspace = true, features = ["Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_System_Com","Win32_UI_Input_KeyboardAndMouse","Win32_UI_HiDpi"] }
 scraper = {version="0.24",default-features=false}
 fs2.workspace = true
+rusqlite.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+zeroize = "1"
+windows-sys = { workspace = true, features = ["Win32_Security_Credentials"] }
+windows = { version = "0.61.3", features = ["Win32_UI_Accessibility","Win32_System_Com","Win32_Foundation","Win32_System_Variant","Win32_System_Ole"] }

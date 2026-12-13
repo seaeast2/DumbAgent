@@ -2,14 +2,21 @@
 
 mod agenda;
 mod bridge;
+mod history;
 mod input;
 #[cfg(test)]
 mod interop;
+mod manual;
+mod markdown;
+mod panels;
 mod settings;
 mod smoke;
+#[cfg(all(test, windows))]
+mod stream_window;
 mod theme;
 mod timeline;
 mod view;
+mod worker;
 
 use agent_core::{Control, Event, EventData, Mode, SessionSummary, ToolSpec};
 use bridge::{Bridge, Request, Update};
@@ -29,7 +36,24 @@ fn main() -> anyhow::Result<()> {
     let loaded = probe
         .as_ref()
         .map_or_else(Config::load, |test| Ok(test.config.clone()));
-    let outcome = probe.as_ref().map(|test| test.outcome.clone());
+    let outcome = probe
+        .as_ref()
+        .map(|test| (test.outcome.clone(), test.long_history));
+    run_desktop(loaded, move |window, cx| {
+        if let Some((outcome, long_history)) = outcome {
+            smoke::run(window, cx, outcome, long_history);
+        }
+    })?;
+    if let Some(probe) = probe {
+        probe.verify()?;
+    }
+    Ok(())
+}
+
+fn run_desktop(
+    loaded: anyhow::Result<Config>,
+    on_open: impl FnOnce(&Window, &mut Context<Desktop>) + 'static,
+) -> anyhow::Result<()> {
     let (bridge, updates, worker) = Bridge::launch()?;
     let stop = bridge.shutdown();
     let quit = stop.clone();
@@ -44,7 +68,7 @@ fn main() -> anyhow::Result<()> {
             let bounds = Bounds::centered(None, size(px(1220.), px(810.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(970.), px(630.))),
+                window_min_size: Some(size(px(500.), px(530.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("DumbAgent".into()),
                     ..Default::default()
@@ -53,9 +77,7 @@ fn main() -> anyhow::Result<()> {
             };
             let opened = cx.open_window(options, move |window, cx| {
                 cx.new(move |cx| {
-                    if let Some(outcome) = outcome {
-                        smoke::run(window, cx, outcome);
-                    }
+                    on_open(window, cx);
                     Desktop::new(loaded, bridge, updates, window, cx)
                 })
             });
@@ -72,9 +94,6 @@ fn main() -> anyhow::Result<()> {
     worker
         .join()
         .map_err(|_| anyhow::anyhow!("작업 스레드가 종료되었습니다."))?;
-    if let Some(probe) = probe {
-        probe.verify()?;
-    }
     Ok(())
 }
 
@@ -87,6 +106,18 @@ enum Pane {
     Event(u64),
     Restore(String),
     Delete,
+    Files,
+    Source,
+    Import,
+    Terminal,
+}
+
+impl Pane {
+    fn process_started(&mut self, follow: bool) {
+        if follow {
+            *self = Self::Terminal;
+        }
+    }
 }
 
 enum Pick {
@@ -96,17 +127,43 @@ enum Pick {
 }
 
 struct Desktop {
+    #[cfg(windows)]
+    manual: Option<manual::View>,
     bridge: Bridge,
     config: Config,
     setup: Option<Settings>,
     agenda: Option<agenda::Agenda>,
     diagnosis: Option<String>,
-    test_after_save: bool,
+    model_info: Option<agent_core::ModelInfo>,
+    desktop_stop: Option<CancellationToken>,
+    stop_observer: Option<gpui::Task<()>>,
+    prefs: history::Preferences,
+    filter: Entity<Input>,
+    rename: Entity<Input>,
+    locate: Entity<Input>,
+    find: Entity<Input>,
+    directory: (String, Vec<String>),
+    source: (String, String, Option<bool>),
+    restore_preview: String,
+    checks: history::CheckHistory,
+    import: Option<dumbagent_runtime::AttachmentReview>,
+    split: bool,
+    collapsed_diff: bool,
+    selection_changed: bool,
+    tree_visible: usize,
+    selected_files: std::collections::BTreeSet<String>,
+    sidebar_open: bool,
+    active_turn: Option<String>,
+    stream: String,
+    streaming: bool,
+    terminal: String,
+    terminal_live: bool,
+    pending_refresh: bool,
     ready: bool,
     sessions: Vec<SessionSummary>,
     session: Option<String>,
     log: Vec<Event>,
-    visible_events: usize,
+    page: history::TranscriptPage,
     specs: Vec<ToolSpec>,
     pane: Pane,
     expanded: bool,
@@ -154,19 +211,64 @@ impl Desktop {
             }
         })
         .detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            #[cfg(windows)]
+            if this.manual.is_some() {
+                return;
+            }
+            if window.is_window_active() && this.ready {
+                if this.busy() {
+                    this.pending_refresh = true;
+                } else {
+                    this.request(Request::Refresh, "이력 동기화 중", cx);
+                }
+            }
+        })
+        .detach();
+        let filter = cx.new(|cx| Input::new(String::new(), "프로젝트·대화 검색", false, cx));
+        let find = cx.new(|cx| Input::new(String::new(), "출력에서 검색", false, cx));
+        for field in [&filter, &find] {
+            cx.observe(field, |_, _, cx| cx.notify()).detach();
+        }
         window.focus(&composer.focus_handle(cx), cx);
         let mut app = Self {
+            #[cfg(windows)]
+            manual: None,
             bridge,
             config: loaded.as_ref().cloned().unwrap_or_default(),
             setup: None,
             agenda: None,
             diagnosis: None,
-            test_after_save: false,
+            model_info: None,
+            desktop_stop: None,
+            stop_observer: None,
+            prefs: Default::default(),
+            filter,
+            rename: cx.new(|cx| Input::new(String::new(), "대화 이름", false, cx)),
+            locate: cx.new(|cx| Input::new(String::new(), "경로 또는 경로:줄", false, cx)),
+            find,
+            directory: Default::default(),
+            source: Default::default(),
+            restore_preview: String::new(),
+            checks: Default::default(),
+            import: None,
+            split: false,
+            collapsed_diff: false,
+            selection_changed: false,
+            tree_visible: 100,
+            selected_files: Default::default(),
+            sidebar_open: false,
+            active_turn: None,
+            stream: String::new(),
+            streaming: false,
+            terminal: String::new(),
+            terminal_live: false,
+            pending_refresh: false,
             ready: false,
             sessions: vec![],
             session: None,
             log: vec![],
-            visible_events: 100,
+            page: history::TranscriptPage::default(),
             specs: vec![],
             pane: Pane::Closed,
             expanded: true,
@@ -196,13 +298,24 @@ impl Desktop {
     }
 
     fn request(&mut self, request: Request, status: &str, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        if self.manual.is_some() {
+            return;
+        }
         if self.busy() {
             return;
         }
         self.message = None;
+        let detail = match &request {
+            Request::Detail(_, seq) => Some(*seq),
+            _ => None,
+        };
         match self.bridge.send(request) {
             Ok(job) => {
                 self.job = Some(job);
+                if let Some(seq) = detail {
+                    self.page.request_detail(seq);
+                }
                 self.status = status.to_string();
             }
             Err(err) => self.message = Some((err.to_string(), true)),
@@ -230,6 +343,12 @@ impl Desktop {
 
     fn receive(&mut self, update: Update, window: &mut Window, cx: &mut Context<Self>) {
         match update {
+            Update::Worker(report) => {
+                if let Some(settings) = &mut self.setup {
+                    settings.worker = Some(report);
+                    settings.review = None;
+                }
+            }
             Update::Schedule(snapshot) => self.agenda = Some(agenda::Agenda::show(snapshot)),
             Update::Exported(path) => self.message = Some((format!("저장 완료 · {path}"), false)),
             Update::Opened(config) => {
@@ -248,14 +367,99 @@ impl Desktop {
             }
             Update::Sessions(sessions) => self.sessions = sessions,
             Update::Specs(specs) => self.specs = specs,
+            Update::Preferences(prefs) => self.prefs = prefs,
+            Update::Replay(id, events) => {
+                if self.session.as_ref() == Some(&id) {
+                    for event in events {
+                        self.record(event, false);
+                    }
+                }
+            }
+            Update::Earlier(id, before, events) => {
+                if self.session.as_ref() == Some(&id)
+                    && self.page.prepend(&mut self.log, &id, before, events)
+                {
+                    self.scroll.scroll_to_bottom();
+                }
+            }
+            Update::Detail(event, changed) => {
+                if self.session.as_ref() == Some(&event.session_id)
+                    && self.page.wants_detail(event.seq)
+                    && let Some(old) = self.log[self.page.range()]
+                        .iter_mut()
+                        .find(|e| e.seq == event.seq && e.turn_id == event.turn_id)
+                {
+                    self.pane = Pane::Event(event.seq);
+                    self.checks.inspected(event.seq, changed);
+                    *old = event;
+                }
+            }
+            Update::Directory(path, entries) => {
+                self.tree_visible = 100;
+                self.directory = (path, entries);
+                self.pane = Pane::Files;
+            }
+            Update::Attachment(path) => {
+                self.attachment = Some(path);
+                self.import = None;
+                self.pane = Pane::Closed;
+            }
+            Update::Import(review) => {
+                self.import = Some(review);
+                self.pane = Pane::Import;
+            }
+            Update::Source(path, text, same) => {
+                self.source = (path, text, same);
+                self.pane = Pane::Source;
+            }
+            Update::PreviewRestore(id, text) => {
+                self.restore_preview = text;
+                self.pane = Pane::Restore(id);
+            }
+            Update::Delta(chunk) => {
+                if self.streaming && self.control.is_some() && self.stream.len() < 128 * 1024 {
+                    self.stream.push_str(&chunk);
+                    if self.at_bottom() {
+                        self.scroll.scroll_to_bottom();
+                    }
+                }
+            }
+            Update::Terminal(chunk) => {
+                if self.control.is_some() && self.terminal_live && self.terminal.len() < 128 * 1024
+                {
+                    self.terminal.push_str(&chunk);
+                }
+            }
             Update::History(id, events) => {
                 self.reset();
                 self.session = Some(id);
                 self.log = events;
+                self.page.latest(self.log.len());
                 self.scroll.scroll_to_bottom();
             }
             Update::Diagnosis(report) => self.diagnosis = Some(report),
-            Update::Started(id, control) => {
+            Update::ModelInfo(info) => self.model_info = info,
+            Update::DesktopStop(stop) => {
+                self.desktop_stop = stop.clone();
+                self.stop_observer = stop.map(|token| {
+                    cx.spawn(async move |this, cx| {
+                        token.cancelled().await;
+                        let _ = this.update(cx, |this, cx| {
+                            if this.busy() {
+                                this.cancel(cx);
+                            }
+                            this.message = Some((
+                                "전역 중지됨 · 앱을 다시 열 때까지 PC 조작이 차단됩니다.".into(),
+                                true,
+                            ));
+                            cx.notify();
+                        });
+                    })
+                });
+            }
+            Update::Started(id, turn, control) => {
+                self.active_turn = Some(turn);
+                self.stream.clear();
                 self.session = Some(id);
                 self.control = Some(control);
                 self.status = "작업 진행 중".into();
@@ -275,68 +479,170 @@ impl Desktop {
                 self.reset();
                 self.message = Some(("세션을 삭제했습니다.".into(), false));
             }
-            Update::Restored(text) => {
+            Update::RestoreFinished(result) => {
                 self.pane = Pane::Closed;
-                self.message = Some((text, false));
+                self.restore_preview.clear();
+                self.message = Some(self.checks.restore_finished(
+                    &self.config.workspace,
+                    chrono::Utc::now().timestamp_millis(),
+                    result,
+                ));
             }
-            Update::Event(event) => self.record(event),
+            Update::Event(event) => self.record(event, true),
+            Update::Failed(_) if self.page.abandoned_detail() => (),
             Update::Failed(error) => {
+                if window.viewport_size().width < px(840.) && self.approval.is_none() {
+                    self.sidebar_open = false;
+                    self.pane = Pane::Closed;
+                }
                 self.message = Some((error, true));
-                self.test_after_save = false;
             }
             Update::Idle => {
+                self.page.finish_detail();
                 self.submitted = None;
                 self.job = None;
                 self.control = None;
                 self.approval = None;
                 self.question = None;
                 self.status.clear();
-                if self.test_after_save {
-                    self.test_after_save = false;
-                    self.request(Request::Diagnose, "러너 연결 및 시험 추론 중", cx);
+                self.active_turn = None;
+                self.streaming = false;
+                self.stream.clear();
+                self.terminal_live = false;
+                if std::mem::take(&mut self.pending_refresh) && self.ready {
+                    self.request(Request::Refresh, "이력 동기화 중", cx);
                 }
             }
         }
         cx.notify();
     }
 
-    fn record(&mut self, event: Event) {
-        if self.session.as_ref() != Some(&event.session_id)
-            || self.log.last().is_some_and(|last| last.seq >= event.seq)
-        {
+    fn at_bottom(&self) -> bool {
+        self.page.following(self.log.len()) && self.at_page_bottom()
+    }
+
+    fn at_page_bottom(&self) -> bool {
+        self.scroll.max_offset().y + self.scroll.offset().y <= px(4.)
+    }
+
+    fn acknowledge_page(&mut self, cx: &mut Context<Self>) {
+        if self.at_page_bottom() && self.page.read_to_end() {
+            cx.notify();
+        }
+    }
+
+    fn record(&mut self, event: Event, live: bool) {
+        if self.session.as_ref() != Some(&event.session_id) {
             return;
         }
-        match &event.data {
-            EventData::ModelStarted { model } => self.status = format!("{model} · 응답 생성 중"),
-            EventData::ApprovalRequested { approval_id, .. } => {
-                self.approval = Some((approval_id.clone(), event.seq));
-                self.status = "사용자 승인 대기 중".into();
-                self.pane = Pane::Event(event.seq);
+        let last = self.log.last().map_or(0, |last| last.seq);
+        if event.seq <= last {
+            return;
+        }
+        // Cursor in the worker serializes gap recovery before live delivery.
+        // Fail closed if a malformed update still reaches this surface.
+        if last.checked_add(1) != Some(event.seq) {
+            if let Some(control) = &self.control {
+                control.cancel();
             }
-            EventData::ApprovalResolved { .. } => self.approval = None,
-            EventData::QuestionAsked { question_id, .. } => {
-                self.question = Some(question_id.clone());
-                self.status = "아래 입력창에서 질문에 답해주세요.".into();
+            self.approval = None;
+            self.question = None;
+            self.message = Some((
+                "기록 순번이 올바르지 않습니다. 세션을 다시 여세요.".into(),
+                true,
+            ));
+            return;
+        }
+        let follow = self.at_bottom();
+        let owned = live
+            && self.control.is_some()
+            && self.active_turn.as_ref() == Some(&event.turn_id)
+            && self.job.as_ref().is_some_and(|token| !token.is_cancelled());
+        if owned {
+            match &event.data {
+                EventData::ModelStarted { model } => {
+                    self.streaming = true;
+                    self.stream.clear();
+                    self.status = format!("{model} · 추론 대기 중");
+                }
+                EventData::ModelFinished { .. } => self.streaming = false,
+                EventData::UserInput { .. } | EventData::AnswerReady { .. } => {
+                    self.streaming = false;
+                    self.stream.clear();
+                    self.question = None;
+                    self.approval = None;
+                }
+                EventData::ApprovalRequested {
+                    approval_id, call, ..
+                } => {
+                    self.selected_files = panels::selection(&call.args);
+                    self.selection_changed = false;
+                    self.collapsed_diff = false;
+                    self.sidebar_open = false;
+                    self.approval = Some((approval_id.clone(), event.seq));
+                    self.status = "사용자 승인 대기 중".into();
+                    self.pane = Pane::Event(event.seq);
+                }
+                EventData::ApprovalResolved { .. } => self.approval = None,
+                EventData::QuestionAsked { question_id, .. } => {
+                    self.pane = Pane::Closed;
+                    self.sidebar_open = false;
+                    self.question = Some(question_id.clone());
+                    self.status = "아래 입력창에서 질문에 답해주세요.".into();
+                }
+                EventData::ToolStarted { call, .. } => {
+                    self.status = format!("{} 실행 중", call.name);
+                    if panels::process(&call.name) {
+                        self.terminal.clear();
+                        self.terminal_live = true;
+                        self.pane.process_started(follow);
+                    }
+                }
+                EventData::ToolFinished { name, result, .. } => {
+                    if panels::process(name) {
+                        self.terminal_live = false;
+                        self.terminal = result.output.clone();
+                    }
+                    if self.pane != Pane::Terminal && follow {
+                        self.pane = Pane::Event(event.seq);
+                    }
+                }
+                EventData::TurnEnded { .. } => {
+                    self.streaming = false;
+                    self.stream.clear();
+                    self.control = None;
+                    self.approval = None;
+                    self.question = None;
+                    self.status = "기록 저장 중".into();
+                }
+                _ => {}
             }
-            EventData::ToolStarted { call, .. } => self.status = format!("{} 실행 중", call.name),
-            EventData::ToolFinished { .. } => self.pane = Pane::Event(event.seq),
-            EventData::TurnEnded { .. } => {
-                self.control = None;
-                self.approval = None;
-                self.question = None;
-                self.status = "기록 저장 중".into();
-            }
-            _ => {}
         }
         self.log.push(event);
-        self.scroll.scroll_to_bottom();
+        self.page.appended(self.log.len(), follow);
+        if follow {
+            self.scroll.scroll_to_bottom();
+        }
     }
 
     fn reset(&mut self) {
+        #[cfg(windows)]
+        {
+            self.manual = None;
+        }
         self.agenda = None;
         self.session = None;
         self.log.clear();
-        self.visible_events = 100;
+        self.checks.reset_session();
+        self.page = history::TranscriptPage::default();
+        self.stream.clear();
+        self.terminal.clear();
+        self.active_turn = None;
+        self.directory = Default::default();
+        self.source = Default::default();
+        self.import = None;
+        self.sidebar_open = false;
+        self.scroll = ScrollHandle::default();
         self.pane = Pane::Closed;
         self.attachment = None;
         self.mode = Mode::ReadOnly;
@@ -361,9 +667,12 @@ impl Desktop {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        if self.manual.is_some() {
+            return;
+        }
         if self.setup.is_some()
             || self.agenda.is_some()
-            || self.approval.is_some()
             || self
                 .job
                 .as_ref()
@@ -399,6 +708,9 @@ impl Desktop {
                 control.answer(id, prompt);
                 self.status = "답변 전달 중".into();
             } else {
+                self.stream.clear();
+                self.streaming = false;
+                self.approval = None;
                 control.steer(prompt);
                 self.status = "추가 지시 전달 중".into();
             }
@@ -419,6 +731,9 @@ impl Desktop {
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.page.dismiss_detail();
+        self.streaming = false;
+        self.stream.clear();
         if let Some(token) = &self.job {
             token.cancel();
         }
@@ -432,6 +747,14 @@ impl Desktop {
     }
 
     fn resolve(&mut self, seq: u64, allow: bool, cx: &mut Context<Self>) {
+        if allow && self.selection_changed {
+            self.message = Some((
+                "선택한 파일이 변경되었습니다. 새 요청을 검토하세요.".into(),
+                true,
+            ));
+            cx.notify();
+            return;
+        }
         if self.approval.as_ref().map(|(_, active)| *active) != Some(seq) {
             return;
         }
@@ -447,6 +770,7 @@ impl Desktop {
             return;
         }
         self.setup = None;
+        self.sidebar_open = false;
         let Some(session) = self.sessions.iter().find(|session| session.id == id) else {
             return;
         };
@@ -487,7 +811,7 @@ impl Desktop {
     }
 
     fn pick(&mut self, target: Pick, window: &Window, cx: &mut Context<Self>) {
-        if self.busy() && !matches!(target, Pick::Attachment) {
+        if self.busy() {
             return;
         }
         let folder = matches!(target, Pick::Workspace);
@@ -532,21 +856,26 @@ impl Desktop {
                 field.set(&path.to_string_lossy(), window, cx)
             }),
             Pick::Attachment => {
-                let raw = self.config.workspace.to_string_lossy();
-                let workspace = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
-                match path
-                    .strip_prefix(workspace)
-                    .or_else(|_| path.strip_prefix(&self.config.workspace))
-                {
-                    Ok(relative) => {
-                        self.attachment = Some(relative.to_string_lossy().replace('\\', "/"))
-                    }
-                    Err(_) => {
-                        self.message =
-                            Some(("프로젝트 안에서 참조할 파일을 선택하세요.".into(), true))
-                    }
-                }
+                self.attachment = None;
+                self.request(Request::Attachment(path), "첨부 파일 확인 중", cx);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod pane_tests {
+    use super::Pane;
+
+    #[test]
+    fn running_a_process_does_not_steal_a_history_inspector() {
+        let mut pane = Pane::Event(42);
+        pane.process_started(false);
+        assert!(matches!(pane, Pane::Event(42)));
+        pane = Pane::Closed;
+        pane.process_started(false);
+        assert!(matches!(pane, Pane::Closed));
+        pane.process_started(true);
+        assert!(matches!(pane, Pane::Terminal));
     }
 }

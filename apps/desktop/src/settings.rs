@@ -1,8 +1,10 @@
-use crate::{Desktop, Input, Pane, Pick, theme::*};
-use dumbagent_runtime::Config;
-use gpui::{App, Div, Entity, Focusable, FontWeight, Window, div, prelude::*, px, rgb};
+use crate::{Desktop, Input, Pane, Pick, Request, theme::*};
+use dumbagent_runtime::{Config, LOCAL_SEARXNG_ENDPOINT};
+use gpui::{App, Div, Entity, Focusable, FontWeight, Window, div, prelude::*, px};
 
 pub struct Settings {
+    pub worker: Option<Box<crate::worker::Report>>,
+    pub review: Option<crate::worker::Action>,
     attach: bool,
     exe: Entity<Input>,
     file: Entity<Input>,
@@ -17,6 +19,8 @@ impl Settings {
         let mut field = |value, hint| cx.new(|cx| Input::new(value, hint, false, cx));
         let runner = &config.runner;
         Self {
+            worker: None,
+            review: None,
             attach: runner.endpoint.is_some(),
             exe: field(runner.exe.display().to_string(), "DumbRunner.exe"),
             file: field(
@@ -61,6 +65,7 @@ impl Desktop {
             return;
         }
         self.pane = Pane::Closed;
+        self.sidebar_open = false;
         self.agenda = None;
         self.setup = Some(Settings::new(&self.config, cx));
         cx.notify();
@@ -73,14 +78,17 @@ impl Desktop {
         cx.notify();
     }
 
-    fn save(&mut self, test: bool, cx: &mut Context<Self>) {
+    fn save(&mut self, cx: &mut Context<Self>) {
         if self.busy() {
             return;
         }
         if let Some(setup) = &self.setup {
             let config = setup.apply(self.config.clone(), cx);
-            self.test_after_save = test;
-            self.open(config, self.session.clone(), true, cx);
+            self.request(
+                Request::Configure(Box::new(config), self.session.clone()),
+                "러너 연결 및 시험 추론 중",
+                cx,
+            );
         }
     }
 
@@ -174,7 +182,17 @@ impl Desktop {
                     ),
             )
             .when(setup.web, |col| {
-                col.child(field("검색 서버", &setup.search, None))
+                col.child(field("검색 서버", &setup.search, None)).child(
+                    button("local-searxng", "로컬 SearXNG 주소 사용").on_click(cx.listener(
+                        |this, _, window, cx| {
+                            if let Some(setup) = &this.setup {
+                                setup.search.update(cx, |input, cx| {
+                                    input.set(LOCAL_SEARXNG_ENDPOINT, window, cx);
+                                });
+                            }
+                        },
+                    )),
+                )
             })
             .child(
                 column()
@@ -188,6 +206,7 @@ impl Desktop {
                     .child(label("데이터 폴더"))
                     .child(self.config.data_dir.display().to_string()),
             )
+            .when(self.ready, |col| col.child(self.worker_panel(cx)))
             .when_some(self.diagnosis.clone(), |col, report| {
                 col.child(
                     column()
@@ -242,13 +261,8 @@ impl Desktop {
                     })
                     .when(!self.busy(), |row| {
                         row.child(
-                            button("save", "저장")
-                                .bg(rgb(CONTROL))
-                                .on_click(cx.listener(|this, _, _, cx| this.save(false, cx))),
-                        )
-                        .child(
-                            primary("test", "저장 후 모델 시험")
-                                .on_click(cx.listener(|this, _, _, cx| this.save(true, cx))),
+                            primary("test", "모델 시험 후 저장")
+                                .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
                         )
                     }),
             )

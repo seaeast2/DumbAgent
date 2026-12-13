@@ -1,0 +1,9 @@
+# These SHA-256 values identify evaluation inputs across Windows checkouts.
+/tests/fixtures/autonomous/evaluate.mjs text eol=lf
+/tests/fixtures/autonomous/cases.mjs text eol=lf
+/tests/fixtures/autonomous/unseen.mjs text eol=lf
+/tests/fixtures/autonomous/holdout*.mjs text eol=lf
+/tests/fixtures/settings-demo/src/lib.rs text eol=lf
+/scripts/evaluate/cases.json text eol=lf
+/infra/searxng/initialize.sh text eol=lf
+/infra/searxng/start-local-docker.sh text eol=lf

@@ -46,6 +46,7 @@ fn allowed_name(name: &str) -> bool {
     }
     // Deny aliases as well as the original spelling on case-insensitive volumes.
     if name.contains('~')
+        || name.starts_with(".dumbagent-")
         || name.starts_with(".env")
         || name.starts_with("id_rsa")
         || name.starts_with("id_ed25519")
@@ -122,6 +123,42 @@ fn unique_file(file: &File, path: &Path) -> Result<bool> {
     }
 }
 
+/// Comparing hashes alone cannot identify a deleted and re-created file.
+/// Capture the parent as well, in particular for pending create operations.
+pub(crate) fn identity(path: &Path) -> Result<String> {
+    let meta = path.symlink_metadata()?;
+    ensure!(
+        !linked(&meta) && path.canonicalize()? == path,
+        "path changed"
+    );
+    #[cfg(windows)]
+    {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+            GetFileInformationByHandle,
+        };
+        let source = File::options()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: source owns a live handle and info is sized for this API.
+        if unsafe { GetFileInformationByHandle(source.as_raw_handle(), &mut info) } == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        Ok(format!(
+            "{}:{}:{}",
+            info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow
+        ))
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(format!("{}:{}", meta.dev(), meta.ino()))
+    }
+}
+
 pub(crate) fn open_checked(path: &Path) -> Result<File> {
     let meta = path.symlink_metadata()?;
     ensure!(
@@ -165,7 +202,11 @@ pub(crate) fn bounded_bytes(path: &Path, limit: usize) -> Result<Vec<u8>> {
 }
 
 pub(crate) fn text(path: &Path) -> Result<String> {
-    let data = bounded_bytes(path, MAX_FILE)?;
+    text_with_limit(path, MAX_FILE)
+}
+
+fn text_with_limit(path: &Path, limit: usize) -> Result<String> {
+    let data = bounded_bytes(path, limit)?;
     ensure!(!data.contains(&0), "binary file");
     String::from_utf8(data).context("only UTF-8 text files are supported")
 }
@@ -197,14 +238,109 @@ pub(crate) fn relative(raw: &str) -> Result<PathBuf> {
 }
 
 impl LocalTools {
+    /// One level of the project tree for lazy UI expansion. The returned names
+    /// are still untrusted. Resolve them again on every subsequent read.
+    pub fn list_directory(&self, raw: &str) -> Result<Vec<String>> {
+        let (dir, stack) = self.directory(raw)?;
+        let mut items = Vec::new();
+        for (count, entry) in fs::read_dir(&dir)?.enumerate() {
+            ensure!(count < MAX_ENTRIES, "directory too large to enumerate");
+            let entry = entry?;
+            if !entry.file_name().to_str().is_some_and(allowed_name) {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(meta) = path.symlink_metadata() else {
+                continue;
+            };
+            if linked(&meta)
+                || path.starts_with(self.checkpoints.parent().unwrap())
+                || ignored(&stack, &path, meta.is_dir())
+                || path.canonicalize().ok().as_ref() != Some(&path)
+            {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(&self.root)?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if meta.is_dir() {
+                items.push(format!("{rel}/"));
+            } else if meta.is_file() && open_checked(&path).is_ok() {
+                items.push(rel);
+            }
+        }
+        items.sort_by(|a, b| b.ends_with('/').cmp(&a.ends_with('/')).then(a.cmp(b)));
+        Ok(items)
+    }
+
+    fn directory(&self, raw: &str) -> Result<(PathBuf, Vec<Gitignore>)> {
+        let mut dir = self.root.clone();
+        ensure!(dir.canonicalize()? == dir, "workspace changed");
+        let mut stack = vec![rules(&dir)?];
+        if !raw.is_empty() {
+            for part in &relative(raw.strip_suffix('/').unwrap_or(raw))? {
+                dir.push(part);
+                let meta = dir.symlink_metadata()?;
+                ensure!(
+                    !dir.starts_with(self.checkpoints.parent().unwrap())
+                        && !ignored(&stack, &dir, true)
+                        && meta.is_dir()
+                        && !linked(&meta)
+                        && dir.canonicalize()? == dir,
+                    "directory inaccessible"
+                );
+                stack.push(rules(&dir)?);
+            }
+        }
+        Ok((dir, stack))
+    }
+
     /// Read media and project instructions with the same path and link policy as text files.
     pub fn read_attachment(&self, relative: &str, max_bytes: usize) -> Result<Vec<u8>> {
         bounded_bytes(&self.resolve(relative)?, max_bytes)
     }
 
+    /// User-selected external file for desktop import only. Never expose this
+    /// method to the model. Windows may let us traverse an ancestor without
+    /// granting access to open a handle to that directory. Check each component
+    /// by metadata and apply ignore rules from the drive root. Verify the exact
+    /// canonical path again on the opened file handle in bounded_bytes.
+    pub fn read_external_attachment(&self, canonical: &Path, max_bytes: usize) -> Result<Vec<u8>> {
+        ensure!(
+            canonical.is_absolute()
+                && canonical.canonicalize()? == canonical
+                && !canonical.starts_with(self.checkpoints.parent().unwrap()),
+            "invalid attachment path"
+        );
+        let root = canonical.ancestors().last().context("invalid drive")?;
+        let names = relative(
+            canonical
+                .strip_prefix(root)?
+                .to_str()
+                .context("invalid path")?,
+        )?;
+        let mut path = root.to_owned();
+        let mut stack = Vec::new();
+        for name in &names {
+            stack.push(rules(&path)?);
+            path.push(name);
+            let meta = path.symlink_metadata()?;
+            ensure!(
+                !linked(&meta)
+                    && (path == canonical || meta.is_dir())
+                    && !ignored(&stack, &path, meta.is_dir()),
+                "linked or excluded attachment"
+            );
+        }
+        ensure!(path == canonical, "attachment path changed");
+        bounded_bytes(canonical, max_bytes)
+    }
+
     pub(crate) fn resolve(&self, raw: &str) -> Result<PathBuf> {
         let rel = relative(raw)?;
         let mut path = self.root.clone();
+        ensure!(path.canonicalize()? == path, "workspace changed");
         let mut parts = rel.iter().peekable();
         let mut stack = Vec::new();
         while let Some(name) = parts.next() {
@@ -244,6 +380,10 @@ impl LocalTools {
             "line range starts at 1, inclusive"
         );
         let data = text(&self.resolve(path)?)?;
+        Ok(Self::numbered(path, &data, start, end))
+    }
+
+    fn numbered(path: &str, data: &str, start: usize, end: usize) -> ToolResult {
         let mut output = ToolResult::ok("");
         let mut count = 0;
         for (i, line) in data
@@ -264,7 +404,41 @@ impl LocalTools {
         if output.output.is_empty() {
             output.output = format!("{path}: no lines in requested range");
         }
-        Ok(output)
+        output
+    }
+
+    /// Stage all rows locally. A failed member must never expose a prefix
+    /// through the tool result, the error message or the streaming channel.
+    pub(crate) fn read_files(
+        &self,
+        paths: &[String],
+        cancel: &CancellationToken,
+    ) -> Result<ToolResult> {
+        let mut combined = String::new();
+        let mut remaining = MAX_OUTPUT;
+        for path in paths {
+            ensure!(!cancel.is_cancelled(), "cancelled");
+            let data = self
+                .resolve(path)
+                .and_then(|file| text_with_limit(&file, remaining))
+                .map_err(|_| {
+                    anyhow::anyhow!("cannot read all requested files within policy and size limits")
+                })?;
+            remaining -= data.len();
+            ensure!(
+                !data.trim_start_matches('\u{feff}').is_empty() && !agent_core::sensitive(&data),
+                "empty or sensitive file in batch"
+            );
+            let member = Self::numbered(path, &data, 1, usize::MAX);
+            ensure!(
+                !member.truncated && combined.len() + member.output.len() <= MAX_OUTPUT,
+                "complete numbered files exceed the batch limit"
+            );
+            combined.push_str(&member.output);
+        }
+        ensure!(!cancel.is_cancelled(), "cancelled");
+        ensure!(!agent_core::sensitive(&combined), "sensitive file in batch");
+        Ok(ToolResult::ok(combined))
     }
 
     pub(crate) fn scan(
@@ -274,6 +448,7 @@ impl LocalTools {
     ) -> Result<ToolResult> {
         let mut scan = Scan {
             query,
+            sources: None,
             cancel,
             output: ToolResult::ok(""),
             entries: 0,
@@ -292,6 +467,28 @@ impl LocalTools {
             ));
         }
         Ok(scan.output)
+    }
+
+    pub(crate) fn symbol_paths(
+        &self,
+        cancel: CancellationToken,
+    ) -> Result<(Vec<String>, bool, usize)> {
+        let mut scan = Scan {
+            query: None,
+            sources: Some(Vec::new()),
+            cancel,
+            output: ToolResult::ok(""),
+            entries: 0,
+            bytes: 0,
+            results: 0,
+            skipped: 0,
+        };
+        scan.dir(self, &self.root, &mut Vec::new())?;
+        Ok((
+            scan.sources.unwrap_or_default(),
+            scan.output.truncated,
+            scan.skipped,
+        ))
     }
 }
 
@@ -322,6 +519,7 @@ fn append(output: &mut ToolResult, count: &mut usize, line: &str) -> bool {
 
 struct Scan {
     query: Option<String>,
+    sources: Option<Vec<String>>,
     cancel: CancellationToken,
     output: ToolResult,
     entries: usize,
@@ -371,7 +569,11 @@ impl Scan {
                     .strip_prefix(&tools.root)?
                     .to_string_lossy()
                     .replace('\\', "/");
-                if let Some(query) = &self.query {
+                if let Some(files) = &mut self.sources {
+                    if crate::symbols::language(&rel).is_some() {
+                        files.push(rel);
+                    }
+                } else if let Some(query) = &self.query {
                     if meta.len() > MAX_FILE as u64 {
                         self.skipped += 1;
                         continue;

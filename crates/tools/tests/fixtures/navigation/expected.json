@@ -1,0 +1,13 @@
+{
+    "definitions": [
+        ["read","settings.rs",1], ["write","settings.rs",2], ["normalize","settings.rs",3],
+        ["split","settings.rs",4], ["join","settings.rs",5], ["port","settings.rs",6],
+        ["host","settings.rs",7], ["path","settings.rs",8], ["timeout","settings.rs",9],
+        ["retries","settings.rs",10], ["merge","settings.rs",11], ["escape","settings.rs",12],
+        ["quote","settings.rs",13], ["comment","settings.rs",14], ["save","settings.rs",15],
+        ["validate","settings.rs",16], ["reload","settings.rs",17], ["verify","settings.rs",18],
+        ["read","example.rs",1], ["main","app.rs",2]
+    ],
+    "calls": [["read","app.rs",5],["read","app.rs",6]],
+    "exclude": [["read","app.rs",3],["read","app.rs",4],["read","ignored.rs",1],["read","a.generated.rs",1]]
+}

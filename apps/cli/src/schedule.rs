@@ -7,6 +7,12 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Schedule {
+    /// Retain every log entry, report only changed results or failures.
+    Notifications {
+        id: String,
+        #[arg(long)]
+        changed_only: bool,
+    },
     /// Schedule a read-only task in the current workspace.
     Add {
         /// RFC3339 first run with a fixed offset, e.g. 2026-12-13T09:00:00+09:00.
@@ -15,6 +21,9 @@ pub enum Schedule {
         /// Repeat at a fixed second interval. Omit to run once.
         #[arg(long)]
         every_secs: Option<u32>,
+        /// Repeat on the computer's local wall clock. Month end clamps to the last day.
+        #[arg(long,conflicts_with="every_secs",value_parser=["daily","weekly","monthly"])]
+        calendar: Option<String>,
         /// Maximum number of runs. Defaults to no limit for repeating tasks.
         #[arg(long)]
         max_runs: Option<u32>,
@@ -25,8 +34,35 @@ pub enum Schedule {
     },
     /// Show schedules, including completed and suspended jobs.
     List,
+    Pause {
+        id: String,
+    },
+    Resume {
+        id: String,
+    },
+    Edit {
+        id: String,
+        #[arg(long)]
+        at: Option<String>,
+        #[arg(long)]
+        prompt: Option<String>,
+    },
+    Preview {
+        id: String,
+        #[arg(long, default_value_t = 5)]
+        limit: u32,
+    },
+    Status,
+    /// Request a graceful stop for the worker using this data directory.
+    Stop,
+    /// Keep a worker-owned runner warm for up to 86400 seconds. Zero releases it after every job.
+    Idle {
+        seconds: u32,
+    },
     /// Cancel an active schedule or a job awaiting input.
-    Cancel { id: String },
+    Cancel {
+        id: String,
+    },
     /// Stay in the foreground and run due jobs while the desktop app is closed.
     Worker {
         /// Process currently due jobs once, then exit.
@@ -76,7 +112,74 @@ fn print_entry(entry: &Entry, json: bool) {
 pub async fn run(command: Schedule, config: Config, json: bool) -> Result<u8> {
     let scheduler = Scheduler::open(config)?;
     match command {
+        Schedule::Notifications { id, changed_only } => {
+            print_entry(&scheduler.notifications(&id, changed_only)?, json)
+        }
+        Schedule::Pause { id } => {
+            print_entry(&scheduler.change(&id, Some(true), None, None)?, json)
+        }
+        Schedule::Resume { id } => {
+            print_entry(&scheduler.change(&id, Some(false), None, None)?, json)
+        }
+        Schedule::Edit { id, at, prompt } => {
+            print_entry(&scheduler.change(&id, None, at.as_deref(), prompt)?, json)
+        }
+        Schedule::Preview { id, limit } => {
+            for at in scheduler.preview(&id, limit)? {
+                if json {
+                    println!("{}", serde_json::json!({"id":id,"at":at}));
+                } else {
+                    println!("{}", at.to_rfc3339());
+                }
+            }
+        }
+        Schedule::Stop => {
+            let requested = scheduler.request_stop()?;
+            if json {
+                println!("{}", serde_json::json!({"requested":requested}));
+            } else {
+                println!(
+                    "{}",
+                    if requested {
+                        "워커 중지 요청됨"
+                    } else {
+                        "실행 중인 워커가 없습니다."
+                    }
+                );
+            }
+        }
+        Schedule::Idle { seconds } => {
+            scheduler.set_idle_seconds(seconds)?;
+            if json {
+                println!("{}", serde_json::json!({"idle_seconds":seconds}));
+            } else {
+                println!("유휴 러너 유지 {seconds}초");
+            }
+        }
+        Schedule::Status => {
+            let status = scheduler.worker_status()?;
+            if json {
+                println!("{}", serde_json::to_string(&status)?);
+            } else {
+                let state = if status.stopping {
+                    "중지 요청됨"
+                } else if status.running {
+                    "실행 중"
+                } else {
+                    "중지됨"
+                };
+                println!(
+                    "예약 워커 {state} · 유휴 유지 {}초 · {}",
+                    status.idle_seconds,
+                    status.ledger.display()
+                );
+                if let Some(entry) = status.last_error {
+                    println!("최근 오류 {} · {}", entry.timestamp, entry.message);
+                }
+            }
+        }
         Schedule::Add {
+            calendar,
             at,
             every_secs,
             max_runs,
@@ -84,7 +187,14 @@ pub async fn run(command: Schedule, config: Config, json: bool) -> Result<u8> {
             prompt,
         } => {
             print_job(
-                &scheduler.add(prompt, &at, every_secs, max_runs, until.as_deref())?,
+                &scheduler.add_with_calendar(
+                    prompt,
+                    &at,
+                    every_secs,
+                    max_runs,
+                    until.as_deref(),
+                    calendar,
+                )?,
                 json,
             )?;
             if !json {

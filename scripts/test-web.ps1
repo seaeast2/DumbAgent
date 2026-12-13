@@ -44,8 +44,13 @@ try {
     }
     $process.StandardInput.WriteLine('/exit')
     if (!$process.WaitForExit(30000) -or $process.ExitCode -ne 0 -or $e.status -cne 'success') { throw 'CLI failure' }
-    if ($page.source -cne $url -or !$page.retrieved_at -or $page.source_type -ceq 'search_preview' -or
-        !$page.content.Contains('Example Domain')) { throw 'Unexpected source or page content' }
+    # The extracted paragraphs may omit the heading. sha256 describes the raw
+    # response body, so it cannot be recomputed from the extracted paragraphs.
+    if ($page.source -cne $url -or !$page.retrieved_at -or $page.source_type -cne 'original' -or
+        $page.truncated -or $page.sha256 -cnotmatch '^[0-9a-f]{64}$' -or
+        $page.content -notmatch 'documentation examples|illustrative examples in documents') {
+        throw 'Unexpected source, body hash or page content'
+    }
     Write-Host "Public HTTPS retrieval OK $($page.source) $($page.retrieved_at)"
 } finally {
     if (!$process.HasExited) { $process.Kill($true); $process.WaitForExit() }

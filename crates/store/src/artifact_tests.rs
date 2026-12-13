@@ -4,6 +4,7 @@ use serde_json::Value;
 
 fn start() -> EventData {
     EventData::TurnStarted {
+        contract: None,
         prompt: "도구 결과 저장".into(),
         mode: Mode::ReadOnly,
     }
@@ -19,6 +20,7 @@ fn result() -> EventData {
 
 fn end() -> EventData {
     EventData::TurnEnded {
+        outcome: None,
         status: Status::Success,
         message: "완료".into(),
     }
@@ -118,6 +120,7 @@ fn version_one_inline_events_are_still_readable() -> Result<()> {
         let lease = db.acquire(&key, dir.path())?;
         let mut event = db.append(&key, "a", start())?;
         event.data = EventData::TurnStarted {
+            contract: None,
             prompt: "legacy".repeat(5000),
             mode: Mode::Chat,
         };

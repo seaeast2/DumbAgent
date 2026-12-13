@@ -4,7 +4,8 @@
 param(
     [string]$Cli = (Join-Path $PSScriptRoot '../target/debug/dumbagent.exe'),
     [string]$RunnerRoot = 'D:\Works\Cpp\DumbRunner',
-    [ValidateRange(30, 1800)][int]$TimeoutSeconds = 600
+    [ValidateRange(30, 1800)][int]$TimeoutSeconds = 600,
+    [switch]$CheckAttach
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,8 +27,9 @@ $project = Join-Path $temp 'empty'
 $transcript = [Collections.Generic.List[string]]::new()
 $results = [Collections.Generic.List[object]]::new()
 $instances = [Collections.Generic.List[object]]::new()
+$attachments = [Collections.Generic.List[object]]::new()
 
-function New-ChatClient([string[]]$Parameters) {
+function New-ChatClient([string[]]$Parameters, [switch]$Guest) {
     $psi = [Diagnostics.ProcessStartInfo]::new($Cli)
     $psi.WorkingDirectory = $temp
     $psi.UseShellExecute = $false
@@ -35,9 +37,15 @@ function New-ChatClient([string[]]$Parameters) {
     $psi.RedirectStandardInput = $psi.RedirectStandardOutput = $psi.RedirectStandardError = $true
     $psi.StandardInputEncoding = $psi.StandardOutputEncoding = $psi.StandardErrorEncoding = $utf8
     $psi.Environment['DUMBAGENT_HOME'] = Join-Path $temp 'home'
+    $workspace = $project
+    $launch = @('--runner', $runner, '--runner-config', $config)
+    if ($Guest) {
+        $psi.Environment['DUMBAGENT_HOME'] = Join-Path $temp 'guest-home'
+        $workspace = [IO.Directory]::CreateDirectory((Join-Path $temp '연결 시험')).FullName
+        $launch = @()
+    }
     $psi.Environment['CUDA_VISIBLE_DEVICES'] = '-1'
-    foreach ($argument in (@('--workspace', $project, '--json', '--chat-only', '--runner', $runner,
-        '--runner-config', $config, '--model', $model.id) + $Parameters)) {
+    foreach ($argument in (@('--workspace', $workspace, '--json', '--chat-only', '--model', $model.id) + $launch + $Parameters)) {
         $psi.ArgumentList.Add($argument)
     }
     return [Diagnostics.Process]::Start($psi)
@@ -57,6 +65,66 @@ function Get-RunnerChild([Diagnostics.Process]$Client) {
     if ($children.Count -ne 1) { throw "Expected one CPU runner owned by CLI $($Client.Id)" }
     $null = $children[0].Handle
     return $children[0]
+}
+
+function Get-ChatListener([Diagnostics.Process]$Server) {
+    if ($Server.HasExited) { throw 'Owner runner exited' }
+    $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -State Listen -OwningProcess $Server.Id -ErrorAction Stop)
+    if ($listeners.Count -ne 1 -or $Server.HasExited) { throw 'No unique loopback port for this child' }
+    $url = "http://127.0.0.1:$($listeners[0].LocalPort)"
+    $health = Invoke-RestMethod -Uri "$url/health" -NoProxy -MaximumRedirection 0 -TimeoutSec 10
+    if ($Server.HasExited -or $health.status -cne 'ok' -or $health.ready -isnot [bool] -or !$health.ready) {
+        throw 'Runner not ready'
+    }
+    return $url
+}
+
+function Test-GuestChat([Diagnostics.Process]$Server, [string]$OwnerSession) {
+    # Use only the live process handle obtained from the CLI we launched.
+    $url = Get-ChatListener $Server
+    $guest = New-ChatClient -Guest -Parameters @('chat','--endpoint',$url)
+    $errors = $guest.StandardError.ReadToEndAsync()
+    try {
+        $guest.StandardInput.WriteLine('한글별이라고만 답하세요.')
+        $session = $null
+        $answer = $null
+        $seq = 0
+        foreach ($kind in 'turn_started','model_started','model_finished','answer_ready','turn_ended') {
+            $event = Read-ChatLine $guest $TimeoutSeconds | ConvertFrom-Json -Depth 32
+            if (!$session) { $session = $event.session_id; $turn = $event.turn_id }
+            $seq++
+            if (!$session -or !$turn -or $session -eq $OwnerSession -or $event.session_id -cne $session -or
+                $event.turn_id -cne $turn -or $event.seq -ne $seq -or $event.type -cne $kind) {
+                throw 'Unexpected event from attached client'
+            }
+            switch ($kind) {
+                'turn_started' { if ($event.mode -cne 'chat') { throw 'Expected chat-only guest' } }
+                'model_started' {
+                    if ($event.model -cne $model.id) { throw 'Unexpected guest model' }
+                    if (Get-Process -Name DumbRunner -ErrorAction SilentlyContinue | Where-Object { $_.Parent.Id -eq $guest.Id }) {
+                        throw 'Guest launched a runner instead of attaching'
+                    }
+                }
+                'model_finished' {
+                    if ($event.finish_reason -cne 'stop' -or $event.completion_tokens -lt 1) { throw 'Missing guest inference' }
+                }
+                'answer_ready' { $answer = $event.text }
+                'turn_ended' {
+                    if ($event.status -cne 'success' -or [string]::IsNullOrWhiteSpace($answer)) { throw 'Guest turn failed' }
+                }
+            }
+        }
+        $guest.StandardInput.WriteLine('/exit')
+        if (!$guest.WaitForExit(30000) -or $guest.ExitCode -ne 0) { throw 'Attached client did not exit cleanly' }
+        if ((Get-ChatListener $Server) -cne $url) { throw 'Runner listener changed after guest exit' }
+        $attachments.Add([pscustomobject]@{
+            cli=$guest.Id; runner=$Server.Id; session=$session; events=$seq
+            exactAnswer=($answer.Trim() -ceq '한글별'); sameListenerReadyAfterExit=$true
+        })
+    } catch {
+        if (!$guest.HasExited) { $guest.Kill($true); $guest.WaitForExit() }
+        throw "$($_.Exception.Message) $($errors.Result)"
+    } finally { $guest.Dispose() }
 }
 
 function Invoke-ChatBatch([int[]]$Indexes, [string]$Session) {
@@ -125,6 +193,7 @@ function Invoke-ChatBatch([int[]]$Indexes, [string]$Session) {
             $results.Add($row)
             Write-Verbose ($row | ConvertTo-Json -Compress)
         }
+        if ($CheckAttach -and !$instances.Count) { Test-GuestChat $server $Session }
         $client.StandardInput.WriteLine('/exit')
         if (!$client.WaitForExit(30000) -or $client.ExitCode -ne 0) { throw 'CLI did not shut down normally' }
         if (!$server.WaitForExit(10000)) { throw 'CPU runner remained alive after CLI shutdown' }
@@ -144,6 +213,7 @@ try {
     $key = Invoke-ChatBatch -Indexes @(0,1) -Session ''
     $resumed = Invoke-ChatBatch -Indexes @(2) -Session $key
     if (!$key -or $resumed -cne $key -or $results.Count -ne 3) { throw 'Resume session mismatch' }
+    if ($CheckAttach -and $attachments.Count -ne 1) { throw 'Missing attached guest check' }
     if ($results[1].filenameInPrompt -or $results[2].filenameInPrompt) { throw 'Filename leaked into a later user message' }
     $history = New-ChatClient -Parameters @('history',$key)
     $logErrors = $history.StandardError.ReadToEndAsync()
@@ -170,6 +240,7 @@ try {
         firstFilenameInHistory = ($transcript[0] | ConvertFrom-Json).prompt.Contains($name)
         turns = $results.ToArray()
         processes = $instances.ToArray()
+        attachments = $attachments.ToArray()
     } | ConvertTo-Json -Depth 6
 } finally {
     # Remove only this run's newly allocated scratch project and session store.

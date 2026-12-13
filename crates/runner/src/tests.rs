@@ -1,4 +1,5 @@
 use super::*;
+mod compatibility;
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -37,6 +38,22 @@ fn registry() -> Value {
         {"id":"local","role":"text","ready":true,"resident":false,"backend":"cpu","context":4096},
         {"id":"speech-ko","role":"speech","ready":true,"resident":false,"backend":"cpu","context":8192}
     ]})
+}
+
+#[tokio::test]
+async fn mixed_registry_preserves_chat_without_deserializing_generators_as_chat() {
+    let mock = Mock::new().await;
+    let mut mixed = registry();
+    mixed["data"].as_array_mut().unwrap().extend([
+        json!({"id":"paint","role":"image","backend":"cpu","ready":true}),
+        json!({"id":"unknown","role":"future"}),
+    ]);
+    let (runner, _) = tokio::join!(Runner::connect(mock.config()), async {
+        mock.reply("GET /health", 200, json!({"ready":true,"status":"ok"}))
+            .await;
+        mock.reply("GET /v1/models", 200, mixed).await;
+    });
+    assert_eq!(runner.unwrap().info().id, "local");
 }
 
 #[test]
@@ -122,6 +139,7 @@ fn request() -> ModelRequest {
         user: "한글 질문".into(),
         json: true,
         max_tokens: 256,
+        ..Default::default()
     }
 }
 

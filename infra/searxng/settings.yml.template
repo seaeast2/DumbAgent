@@ -1,0 +1,12 @@
+use_default_settings: true
+server:
+  secret_key: "__GENERATE_ON_FIRST_INSTALL__"
+  public_instance: false
+  limiter: false
+search:
+  default_lang: en-US
+  formats:
+    - html
+    - json
+outgoing:
+  request_timeout: 8.0

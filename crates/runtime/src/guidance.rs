@@ -20,7 +20,7 @@ impl Runtime {
                 dirs.push(prefix.clone());
             }
         }
-        let mut entries = vec![];
+        let mut result = String::new();
         for dir in dirs {
             for name in ["AGENTS.md", "CLAUDE.md"] {
                 if name == "CLAUDE.md" && !self.config.claude_md {
@@ -30,18 +30,10 @@ impl Runtime {
                 if let Ok(data) = self.local.read_attachment(&relative, 64 * 1024)
                     && let Ok(text) = String::from_utf8(data)
                 {
-                    entries.push((relative, text));
+                    // Never silently drop a rule at the end of a file. Budget
+                    // enforcement lives where the active model limit is known.
+                    result.push_str(&format!("\n[{relative}]\n{text}"));
                 }
-            }
-        }
-        // Preserve the source and part of each nested instruction, even under a small context.
-        let limit = 1600 / entries.len().max(1);
-        let mut result = String::new();
-        for (name, text) in entries {
-            let end = text.floor_char_boundary(text.len().min(limit));
-            result.push_str(&format!("\n[{name}]\n{}", &text[..end]));
-            if end < text.len() {
-                result.push('…');
             }
         }
         result
@@ -58,7 +50,10 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path().join("project");
         fs::create_dir_all(root.join("src/detail"))?;
-        fs::write(root.join("AGENTS.md"), "A".repeat(2000))?;
+        fs::write(
+            root.join("AGENTS.md"),
+            format!("{}\n루트의 끝 규칙", "A".repeat(2000)),
+        )?;
         fs::write(root.join("src/AGENTS.md"), "중간 규칙")?;
         fs::write(root.join("src/detail/AGENTS.md"), "세부 규칙")?;
         fs::write(root.join("src/detail/CLAUDE.md"), "선택 지침")?;
@@ -70,6 +65,7 @@ mod tests {
         })?;
         let file = "src/detail/x.rs";
         let text = rt.guidance(file);
+        assert!(text.contains("루트의 끝 규칙"));
         assert!(text.find("[AGENTS.md]").unwrap() < text.find("중간 규칙").unwrap());
         assert!(text.find("중간 규칙").unwrap() < text.find("세부 규칙").unwrap());
         assert!(!text.contains("선택 지침"));

@@ -7,7 +7,7 @@ use crate::{
 use anyhow::{Context as _, Result, ensure};
 use chrono::{DateTime, FixedOffset, Local, NaiveDateTime, TimeDelta, TimeZone};
 use dumbagent_runtime::schedule::{Job, State};
-use gpui::{App, ClipboardItem, Div, Entity, FontWeight, div, prelude::*, px, rgb};
+use gpui::{App, ClipboardItem, Div, Entity, FontWeight, div, prelude::*, px};
 
 const CLOCK: &str = "%Y-%m-%d %H:%M";
 
@@ -28,6 +28,7 @@ fn date(text: &str) -> Result<String> {
 fn job_badge(state: State) -> Div {
     let (label, color) = match state {
         State::Ready => ("예약됨", BLUE),
+        State::Paused => ("일시 정지", GOLD),
         State::Running => ("실행 중", MINT),
         State::Waiting => ("입력 필요", GOLD),
         State::Cancelled => ("취소됨", MUTED),
@@ -146,6 +147,7 @@ impl Desktop {
             return;
         }
         self.setup = None;
+        self.sidebar_open = false;
         self.pane = Pane::Closed;
         self.request(
             Request::Schedule(ScheduleRequest::List(id)),
@@ -238,8 +240,33 @@ impl Desktop {
             .when_some(job.until, |c, until| {
                 c.child(label(format!("종료 시각   {}", display_time(until))))
             });
-        if matches!(job.state, State::Ready | State::Running | State::Waiting) {
+        if matches!(
+            job.state,
+            State::Ready | State::Paused | State::Running | State::Waiting
+        ) {
             let mut cancel = row();
+            if !agenda.confirming && matches!(job.state, State::Ready | State::Paused) {
+                let pause = job.state == State::Ready;
+                let selected = job.id.clone();
+                cancel = cancel.child(
+                    button(
+                        "pause-job",
+                        if pause {
+                            "일시 정지"
+                        } else {
+                            "예약 재개"
+                        },
+                    )
+                    .bg(rgb(CONTROL))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.request(
+                            Request::Schedule(ScheduleRequest::Pause(selected.clone(), pause)),
+                            "예약 설정 변경 중",
+                            cx,
+                        );
+                    })),
+                );
+            }
             if agenda.confirming {
                 cancel = cancel
                     .child("이 예약을 취소할까요?")

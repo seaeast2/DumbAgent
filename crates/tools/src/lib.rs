@@ -1,6 +1,9 @@
 //! Bounded workspace tools. Only the agent core decides whether to approve a proposal.
+mod batch;
 mod edit;
+mod lsp;
 mod process;
+mod symbols;
 #[cfg(test)]
 mod tests;
 mod workspace;
@@ -12,8 +15,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{env, fs, path::PathBuf};
+use tokio::sync::mpsc::Sender;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
+
+pub use lsp::LanguageServer;
+pub use process::ProcessRequirements;
+pub use symbols::{Position, SymbolDiagnostic, SymbolHit, SymbolKind};
 
 const MAX_OUTPUT: usize = 16 * 1024;
 
@@ -25,6 +33,9 @@ fn digest(data: &[u8]) -> String {
 pub struct LocalTools {
     root: PathBuf,
     checkpoints: PathBuf,
+    requirements: ProcessRequirements,
+    symbols: symbols::SymbolIndex,
+    servers: Vec<LanguageServer>,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +47,13 @@ pub struct LocalTools {
 )]
 enum Action {
     ListFiles {},
+    FindSymbol {
+        name: String,
+        path: Option<String>,
+    },
+    RecoveryStatus {},
+    LspSymbol(lsp::Query),
+    ApplyChanges(batch::ChangeRequest),
     SearchText {
         query: String,
     },
@@ -43,6 +61,9 @@ enum Action {
         path: String,
         start: Option<usize>,
         end: Option<usize>,
+    },
+    ReadFiles {
+        paths: Vec<String>,
     },
     ApplyPatch {
         path: String,
@@ -56,6 +77,8 @@ enum Action {
     RunProcess {
         program: String,
         args: Vec<String>,
+        #[serde(default)]
+        requirements: ProcessRequirements,
     },
     GitStatus {},
     GitLog {},
@@ -82,6 +105,18 @@ impl Action {
                     "invalid line range"
                 );
             }
+            Self::ReadFiles { paths } => {
+                ensure!((2..=4).contains(&paths.len()), "expected 2–4 file paths");
+                let mut unique = std::collections::BTreeSet::new();
+                for path in paths {
+                    workspace::relative(path)?;
+                    ensure!(!agent_core::sensitive(path), "sensitive path");
+                    ensure!(
+                        unique.insert(path.replace('\\', "/").to_lowercase()),
+                        "duplicate file path"
+                    );
+                }
+            }
             Self::ApplyPatch { old, new, .. } => {
                 ensure!(
                     old.len() <= workspace::MAX_FILE && new.len() <= workspace::MAX_FILE,
@@ -91,7 +126,7 @@ impl Action {
             Self::CreateFile { content, .. } => {
                 ensure!(content.len() <= workspace::MAX_FILE, "file too large");
             }
-            Self::RunProcess { program, args } => {
+            Self::RunProcess { program, args, .. } => {
                 ensure!(
                     !program.is_empty()
                         && program.len() <= 4096
@@ -137,12 +172,46 @@ impl LocalTools {
             !root.starts_with(checkpoints.parent().unwrap()),
             "invalid checkpoint directory"
         );
-        Ok(Self { root, checkpoints })
+        Ok(Self {
+            root,
+            checkpoints,
+            requirements: ProcessRequirements::default(),
+            symbols: Default::default(),
+            servers: Vec::new(),
+        })
+    }
+
+    pub fn with_process_requirements(mut self, requirements: ProcessRequirements) -> Self {
+        self.requirements = requirements;
+        self
+    }
+    pub fn with_language_servers(mut self, servers: Vec<LanguageServer>) -> Self {
+        self.servers = servers;
+        self
     }
 
     fn proposal(&self, call: ToolCall) -> Result<Prepared> {
         let action = Action::parse(&call)?;
         let (preview, state) = match &action {
+            Action::LspSymbol(query) => {
+                let spec = self.language_command(query)?;
+                (
+                    format!(
+                        "LSP {} · 열린 파일 내용과 프로젝트 경로 제공\n{}",
+                        serde_json::to_string(query)?,
+                        spec.preview_with_limit(lsp::TIMEOUT_SECONDS)
+                    ),
+                    json!((&spec, query)),
+                )
+            }
+            Action::FindSymbol { name, path } => {
+                symbols::validate_query(name, path.as_deref())?;
+                (format!("{} {}", call.name, call.args), Value::Null)
+            }
+            Action::ApplyChanges(request) => {
+                let change = self.plan_batch(request)?;
+                (change.preview()?, json!(change.id()?))
+            }
             Action::ApplyPatch { .. } | Action::CreateFile { .. } => {
                 let change = self.change(&action)?;
                 (change.preview()?, json!(change.id()?))
@@ -151,7 +220,7 @@ impl LocalTools {
             | Action::GitStatus {}
             | Action::GitDiff {}
             | Action::GitLog {} => {
-                let spec = process::CommandSpec::new(&self.root, &action)?;
+                let spec = process::CommandSpec::reviewed(self, &action)?;
                 (spec.preview(), serde_json::to_value(spec)?)
             }
             _ => (format!("{} {}", call.name, call.args), Value::Null),
@@ -166,9 +235,16 @@ impl LocalTools {
 
 #[async_trait]
 impl ToolExecutor for LocalTools {
+    fn file_digest(&self, path: &str) -> Option<String> {
+        self.read_attachment(path, 1024 * 1024)
+            .ok()
+            .map(|bytes| digest(&bytes))
+    }
     fn specs(&self) -> Vec<ToolSpec> {
-        [
+        let mut specs:Vec<_> = [
             ("list_files", "List workspace files {}", Risk::Read),
+            ("find_symbol", r#"Definitions, references and syntax errors {"name":"parse_config","path":"src/lib.rs"} (path optional)"#, Risk::Read),
+            ("recovery_status", "Inspect interrupted changes {}", Risk::Read),
             (
                 "search_text",
                 r#"Literal project search {"query":"parse_config"}"#,
@@ -178,6 +254,16 @@ impl ToolExecutor for LocalTools {
                 "read_file",
                 r#"Read UTF-8 file {"path":"src/lib.rs","start":1,"end":80} (lines optional)"#,
                 Risk::Read,
+            ),
+            (
+                "read_files",
+                r#"Read 2–4 distinct complete UTF-8 files in order, 16 KiB total {"paths":["src/lib.rs","tests/smoke.rs"]}"#,
+                Risk::Read,
+            ),
+            (
+                "apply_changes",
+                r#"Review batch {"files":[{"path":"a","edits":[{"old":"f()","new":"g()"}]},{"path":"b","content":"new file"}],"selected":["a","b"],"checks":["cargo test"]} (selection and check labels optional)"#,
+                Risk::Write,
             ),
             (
                 "apply_patch",
@@ -204,7 +290,18 @@ impl ToolExecutor for LocalTools {
             description: description.into(),
             risk,
         })
-        .collect()
+        .collect();
+        if self.servers.iter().any(|s| {
+            s.workspace.is_absolute()
+                && s.workspace.canonicalize().ok().as_ref() == Some(&self.root)
+        }) {
+            specs.push(ToolSpec{
+                name:"lsp_symbol".into(),
+                description:r#"Trusted language server {"path":"src/lib.rs","sha256":"source hash","kind":"definition","line":1,"column":1} (or references)"#.into(),
+                risk: Risk::Process,
+            });
+        }
+        specs
     }
 
     async fn prepare(&self, call: &ToolCall) -> Result<Prepared> {
@@ -213,9 +310,32 @@ impl ToolExecutor for LocalTools {
     }
 
     async fn execute(&self, prepared: Prepared, cancel: CancellationToken) -> Result<ToolResult> {
+        self.dispatch(prepared, cancel, None).await
+    }
+
+    async fn execute_stream(
+        &self,
+        prepared: Prepared,
+        cancel: CancellationToken,
+        output: Sender<String>,
+    ) -> Result<ToolResult> {
+        self.dispatch(prepared, cancel, Some(output)).await
+    }
+}
+
+impl LocalTools {
+    async fn dispatch(
+        &self,
+        prepared: Prepared,
+        cancel: CancellationToken,
+        output: Option<Sender<String>>,
+    ) -> Result<ToolResult> {
         ensure!(!cancel.is_cancelled(), "cancelled");
         let action = Action::parse(&prepared.call)?;
         let tools = self.clone();
+        if let Action::LspSymbol(query) = action {
+            return self.run_language(query, prepared.state, cancel).await;
+        }
         if matches!(
             action,
             Action::RunProcess { .. }
@@ -223,18 +343,33 @@ impl ToolExecutor for LocalTools {
                 | Action::GitLog {}
                 | Action::GitDiff {}
         ) {
-            let spec =
-                spawn_blocking(move || process::CommandSpec::new(&tools.root, &action)).await??;
+            let verification =
+                spawn_blocking(move || process::CommandSpec::reviewed(&tools, &action));
+            // Hashing a toolchain binary can outlast cancellation on a busy
+            // machine. This worker only checks metadata and never spawns.
+            let spec = tokio::select! {
+                biased;
+                _=cancel.cancelled()=>anyhow::bail!("cancelled"),
+                result=verification=>result??,
+            };
             ensure!(
                 serde_json::to_value(&spec)? == prepared.state,
                 "command changed after approval"
             );
-            return spec.run(cancel).await;
+            return spec.run(cancel, output).await;
         }
         spawn_blocking(move || match action {
+            Action::FindSymbol { name, path } => tools.find_symbol(&name, path.as_deref(), &cancel),
+            Action::RecoveryStatus {} => Ok(ToolResult::ok(tools.recovery_status()?)),
+            Action::ApplyChanges(request) => tools.apply_batch(
+                &request,
+                prepared.state.as_str().context("missing batch preview")?,
+                &cancel,
+            ),
             Action::ReadFile { path, start, end } => {
                 tools.read(&path, start.unwrap_or(1), end.unwrap_or(usize::MAX))
             }
+            Action::ReadFiles { paths } => tools.read_files(&paths, &cancel),
             Action::SearchText { query } => tools.scan(Some(query), cancel),
             Action::ListFiles {} => tools.scan(None, cancel),
             Action::ApplyPatch { .. } | Action::CreateFile { .. } => tools.apply(

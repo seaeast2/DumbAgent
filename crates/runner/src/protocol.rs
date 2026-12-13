@@ -1,4 +1,7 @@
-use std::time::Duration;
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
 
 use agent_core::{ModelInfo, ModelReply, ModelRequest};
 use anyhow::{Context, Result, bail, ensure};
@@ -7,6 +10,16 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Runner, RunnerModel};
+
+#[derive(Debug)]
+pub(crate) struct MemoryLimit;
+
+impl std::fmt::Display for MemoryLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DumbRunner HTTP 503 out_of_memory. 메모리 부족으로 큐 중지. 문맥 축소 또는 CPU 프로필 변경 후 다시 연결하세요")
+    }
+}
+impl std::error::Error for MemoryLimit {}
 
 pub(crate) fn loopback(input: &str) -> Result<String> {
     let url = Url::parse(input).context("DumbRunner 주소에 http://와 포트를 지정하세요")?;
@@ -44,21 +57,75 @@ pub(crate) async fn response(mut reply: Response) -> Result<Value> {
     if !status.is_success() {
         let error = parsed.unwrap_or_default();
         let code = error["error"]["code"].as_str().unwrap_or("http_error");
+        if status == StatusCode::SERVICE_UNAVAILABLE && code == "out_of_memory" {
+            return Err(MemoryLimit.into());
+        }
         let message = error["error"]["message"].as_str().unwrap_or_default();
         bail!("DumbRunner HTTP {status} {code} {message}");
     }
     parsed.context("DumbRunner JSON 응답이 올바르지 않습니다")
 }
 
-pub(crate) async fn discover(client: &Client, endpoint: &str) -> Result<Vec<RunnerModel>> {
-    let health = response(client.get(format!("{endpoint}/health")).send().await?).await?;
+pub(crate) async fn discover(
+    client: &Client,
+    endpoint: &str,
+) -> Result<(Vec<RunnerModel>, u64, u64)> {
+    let start = Instant::now();
+    let health = response(
+        client
+            .get(format!("{endpoint}/health"))
+            .send()
+            .await
+            .context("DumbRunner 연결 실패")?,
+    )
+    .await?;
     ensure!(
         health["status"] == "ok" && health["ready"] == true,
         "DumbRunner 서버가 준비되지 않았습니다"
     );
-    let registry = response(client.get(format!("{endpoint}/v1/models")).send().await?).await?;
-    serde_json::from_value(registry["data"].clone())
-        .context("DumbRunner 모델 목록을 읽을 수 없습니다")
+    let connected = start.elapsed().as_millis() as u64;
+    let start = Instant::now();
+    let registry = response(
+        client
+            .get(format!("{endpoint}/v1/models"))
+            .send()
+            .await
+            .context("DumbRunner 모델 발견 실패")?,
+    )
+    .await?;
+    let models = parse_registry(&registry["data"])?;
+    Ok((models, connected, start.elapsed().as_millis() as u64))
+}
+
+pub(crate) fn parse_registry(data: &Value) -> Result<Vec<RunnerModel>> {
+    let entries = data
+        .as_array()
+        .context("DumbRunner 모델 목록 data가 배열이 아닙니다")?;
+    let mut seen = HashSet::new();
+    let mut models = Vec::new();
+    for entry in entries {
+        let role = entry["role"]
+            .as_str()
+            .context("DumbRunner 모델 role 누락")?;
+        let id = entry["id"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+            .with_context(|| format!("DumbRunner {role} 모델 ID 오류"))?;
+        ensure!(seen.insert(id), "DumbRunner 중복 모델 ID {id}");
+        // Generator::describe and future roles have no chat context/residency.
+        if !matches!(role, "text" | "radio" | "speech" | "vision") {
+            continue;
+        }
+        let model: RunnerModel = serde_json::from_value(entry.clone())
+            .with_context(|| format!("DumbRunner {role} 모델 {id} 등록 정보 오류"))?;
+        ensure!(
+            !model.backend.trim().is_empty()
+                && (!matches!(role, "text" | "radio") || (128..=262144).contains(&model.context)),
+            "DumbRunner {role} 모델 {id} backend 또는 context 오류"
+        );
+        models.push(model);
+    }
+    Ok(models)
 }
 
 pub(crate) fn choose(models: &[RunnerModel], id: Option<&str>) -> Result<ModelInfo> {
@@ -89,6 +156,47 @@ struct Completion {
     model: String,
     choices: [Choice; 1],
     usage: Usage,
+    #[serde(default)]
+    dr_metrics: Value,
+}
+
+// Server metrics are optional and untrusted. Never preserve arbitrary fields,
+// prompt text or a negative/incorrectly typed measurement.
+pub(crate) fn stats(raw: &Value) -> Option<Value> {
+    let mut result = serde_json::Map::new();
+    for key in [
+        "queue_ms",
+        "text_load_ms",
+        "ttft_ms",
+        "decode_ms",
+        "decode_tps",
+        "total_ms",
+    ] {
+        if raw[key]
+            .as_f64()
+            .is_some_and(|n| n.is_finite() && (0.0..=1e12).contains(&n))
+        {
+            result.insert(key.into(), raw[key].clone());
+        }
+    }
+    for key in [
+        "gpu_layers",
+        "gpu_pool",
+        "h2d_bytes",
+        "d2h_bytes",
+        "working_set_bytes",
+        "process_peak_ram_bytes",
+        "peak_gpu_allocated_bytes",
+        "gpu_used_at_model_load_bytes",
+        "gpu_available_at_model_load_bytes",
+        "reused_tokens",
+        "prefix_bytes",
+    ] {
+        if raw[key].as_u64().is_some_and(|n| n <= (1_u64 << 53)) {
+            result.insert(key.into(), raw[key].clone());
+        }
+    }
+    (!result.is_empty()).then_some(Value::Object(result))
 }
 
 #[derive(Deserialize)]
@@ -100,13 +208,15 @@ struct Choice {
 #[derive(Deserialize)]
 struct Message {
     role: String,
-    content: String,
+    content: Option<String>,
+    #[serde(default)]
+    tool_calls: Value,
 }
 
 #[derive(Deserialize)]
-struct Usage {
-    prompt_tokens: usize,
-    completion_tokens: usize,
+pub(crate) struct Usage {
+    pub(crate) prompt_tokens: usize,
+    pub(crate) completion_tokens: usize,
 }
 
 impl Runner {
@@ -129,15 +239,52 @@ impl Runner {
             "model": self.info.id, "messages": messages, "temperature": 0,
             "max_tokens": request.max_tokens,
         });
-        if request.json {
+        let stream = request
+            .delta
+            .as_ref()
+            .filter(|_| self.features.stream_text && !request.json);
+        let action = request.json && !request.tools.is_empty();
+        let native = action && self.features.native_tools;
+        let native_sse = native && self.native_sse;
+        if native_sse {
+            body["stream"] = json!(true);
+            body["stream_options"] = json!({"include_usage":true});
+            body["parallel_tool_calls"] = json!(false);
+        }
+        if native || (action && self.features.structured_output) {
+            body["response_format"] = json!({"type":"agent_action_v1","names":request.tools.iter().map(|t|&t.name).collect::<Vec<_>>()});
+            if native {
+                body["tools"] =
+                    json!(request.tools.iter().map(|t|json!({"type":"function","function":{
+                    "name":t.name,"description":t.description,"parameters":t.argument_schema()
+                }})).collect::<Vec<_>>());
+            }
+        } else if request.json {
             body["response_format"] = json!({"type":"json_object"});
+        }
+        if self.features.prefix_cache
+            && let Some(session) = request.session_id.as_deref().filter(|s| {
+                (1..=128).contains(&s.len())
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            })
+        {
+            let generation = self
+                .cache_generation
+                .load(std::sync::atomic::Ordering::Relaxed);
+            body["dr_session"] = json!(format!("{}-{generation}-{session}", self.cache_id));
         }
         let bytes = serde_json::to_vec(&body)?;
         ensure!(
             bytes.len() <= 4 * 1024 * 1024,
             "context_length_exceeded JSON 본문이 4 MiB를 초과합니다"
         );
-        let url = format!("{}/v1/chat/completions", self.endpoint);
+        let route = if stream.is_some() {
+            "/dr/v1/chat/stream"
+        } else {
+            "/v1/chat/completions"
+        };
+        let url = format!("{}{route}", self.endpoint);
         let mut retries = 0;
         let reply = loop {
             let response = self
@@ -147,12 +294,18 @@ impl Runner {
                 .body(bytes.clone())
                 .send()
                 .await?;
-            if response.status() != StatusCode::TOO_MANY_REQUESTS || retries == 2 {
+            if native_sse || response.status() != StatusCode::TOO_MANY_REQUESTS || retries == 2 {
                 break response;
             }
             retries += 1;
             tokio::time::sleep(Duration::from_millis(250 * retries)).await;
         };
+        if let Some(tx) = stream {
+            return crate::extensions::stream(reply, &self.info.id, tx).await;
+        }
+        if native_sse {
+            return crate::extensions::native_sse::receive(reply, &self.info, &request).await;
+        }
         let completion: Completion = serde_json::from_value(response(reply).await?)
             .context("DumbRunner 채팅 응답 형식 오류")?;
         let [choice] = completion.choices;
@@ -160,22 +313,47 @@ impl Runner {
             completion.model == self.info.id && choice.message.role == "assistant",
             "DumbRunner 채팅 응답 모델 또는 역할 불일치"
         );
-        ensure!(
-            matches!(choice.finish_reason.as_str(), "stop" | "length"),
-            "알 수 없는 종료 사유"
-        );
-        if request.json && choice.finish_reason == "stop" {
+        let (text, finish_reason) = if choice.finish_reason == "tool_calls" {
             ensure!(
-                serde_json::from_str::<Value>(&choice.message.content).is_ok_and(|v| v.is_object()),
+                native && choice.message.content.as_deref().is_none_or(str::is_empty),
+                "invalid_json_output 허용되지 않은 도구 호출"
+            );
+            (
+                crate::extensions::native_action(choice.message.tool_calls, &request.tools)?,
+                "stop".to_owned(),
+            )
+        } else {
+            ensure!(
+                choice.message.tool_calls.is_null()
+                    && matches!(choice.finish_reason.as_str(), "stop" | "length"),
+                "invalid_json_output 알 수 없는 종료 사유 또는 불완전한 호출"
+            );
+            let text = choice
+                .message
+                .content
+                .context("DumbRunner 응답 본문 누락")?;
+            if native {
+                ensure!(
+                    choice.finish_reason == "stop",
+                    "DumbRunner 네이티브 응답이 잘렸습니다"
+                );
+                crate::extensions::native_message(&text)?;
+            }
+            (text, choice.finish_reason)
+        };
+        if request.json && !native && finish_reason == "stop" {
+            ensure!(
+                serde_json::from_str::<Value>(&text).is_ok_and(|v| v.is_object()),
                 "invalid_json_output 완전한 JSON 객체가 필요합니다"
             );
         }
         Ok(ModelReply {
-            text: choice.message.content,
-            finish_reason: choice.finish_reason,
+            text,
+            finish_reason,
             prompt_tokens: completion.usage.prompt_tokens,
             completion_tokens: completion.usage.completion_tokens,
             queue_ms: 0,
+            stats: stats(&completion.dr_metrics),
         })
     }
 }

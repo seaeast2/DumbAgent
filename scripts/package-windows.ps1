@@ -3,35 +3,128 @@
 param(
     [ValidateSet('debug','release')] [string] $Profile = 'release',
     [ValidateRange(1,16)] [int] $Jobs = 2,
-    [switch] $Offline
+    [switch] $Offline,
+    [switch] $Window
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+
+function Assert-PackageArchitecture([string] $Path) {
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+    try {
+        if ($reader.ReadUInt16() -ne 0x5A4D) { throw "Missing MZ signature in $Path" }
+        $reader.BaseStream.Position = 0x3C
+        $reader.BaseStream.Position = $reader.ReadUInt32()
+        if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
+            throw "Expected a Windows x64 PE in $Path"
+        }
+    } finally { $reader.Dispose() }
+}
+
+function Write-PackageNotices($Packages, [string] $Path) {
+    $out = [IO.StreamWriter]::new($Path, $false, [Text.UTF8Encoding]::new($false))
+    try {
+        $out.WriteLine('Rust dependencies resolved for Windows x64, including build and test dependencies.')
+        $out.WriteLine('License identifiers and notices from local registry packages. Review before redistribution.')
+        foreach ($dep in ($Packages | Where-Object source | Sort-Object -Property name,version)) {
+            $out.WriteLine()
+            $out.WriteLine("=== $($dep.name) $($dep.version) | $($dep.license) ===")
+            if (!$dep.source.StartsWith('registry+')) {
+                throw "Review non-registry dependency $($dep.name) before packaging"
+            }
+            $dir = Split-Path -LiteralPath $dep.manifest_path
+            $texts = Get-ChildItem -LiteralPath $dir -File | Where-Object {
+                $_.Name -match '^(LICEN[CS]E|NOTICE|COPYING|COPYRIGHT)([-_.][A-Za-z0-9_.-]+)?$' -and
+                ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 -and $_.Length -le 512KB
+            } | Sort-Object Name
+            foreach ($item in $texts) {
+                $out.WriteLine("--- $($item.Name) ---")
+                $out.WriteLine([IO.File]::ReadAllText($item.FullName))
+            }
+        }
+    } finally { $out.Dispose() }
+}
+
 Push-Location -LiteralPath $root
 try {
+    $target = 'x86_64-pc-windows-msvc'
+    $metadataArgs = @('metadata','--locked','--format-version','1','--filter-platform',$target)
+    if ($Offline) { $metadataArgs += '--offline' }
+    $raw = & cargo @metadataArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Cargo metadata unavailable' }
+    $metadata = $raw | ConvertFrom-Json -AsHashtable
+    $version = ($metadata.packages | Where-Object name -eq 'dumbagent-cli').version
+    if (!$version -or ($metadata.packages | Where-Object name -eq 'dumbagent-desktop').version -cne $version) {
+        throw 'CLI and desktop versions do not match'
+    }
+    $commit = & git rev-parse HEAD
+    if ($LASTEXITCODE -or $commit -notmatch '^[a-f0-9]{40,64}$') { throw 'Missing base revision' }
+    $changes = & git status --porcelain=v1 --untracked-files=normal
+    if ($LASTEXITCODE) { throw 'Git status failed' }
     $buildArgs = @('build','--locked','--workspace','-j',"$Jobs")
     if ($Profile -ceq 'release') { $buildArgs += '--release' }
     if ($Offline) { $buildArgs += '--offline' }
     & cargo @buildArgs
     if ($LASTEXITCODE -ne 0) { throw 'Workspace build failed' }
     $packageRoot = Join-Path $root "target/package/$Profile"
-    $name = "DumbAgent-$Profile-win-x64-$([DateTime]::Now.ToString('yyyyMMdd-HHmmss'))"
+    $name = "DumbAgent-$version-experimental-$Profile-win-x64-$([DateTime]::Now.ToString('yyyyMMdd-HHmmss'))"
     $destination = Join-Path $packageRoot $name
     if (Test-Path -LiteralPath $destination) { throw "Output folder already exists: $destination" }
     [void][IO.Directory]::CreateDirectory($destination)
     $docs = [IO.Directory]::CreateDirectory((Join-Path $destination "docs"))
-    foreach ($file in @("target/$Profile/dumbagent.exe","target/$Profile/dumbagent-desktop.exe","README.md")) {
-        Copy-Item -LiteralPath $file -Destination $destination
+    $binaries = @('dumbagent.exe','dumbagent-desktop.exe')
+    foreach ($exe in $binaries) {
+        $binary = Join-Path $metadata.target_directory "$Profile/$exe"
+        Assert-PackageArchitecture $binary
+        Copy-Item -LiteralPath $binary -Destination $destination
     }
-    foreach ($file in @('docs/dumbagent-development-plan.md','docs/implementation-status.md','docs/qwen35-9b-cpu.example.json')) {
+    Copy-Item -LiteralPath 'README.md' -Destination $destination
+    foreach ($file in @('docs/dumbagent-development-plan.md','docs/dumbagent-follow-up-development-plan.md',
+        'docs/dumbagent-deferred-acceptance-plan.md',
+        'docs/follow-up-status.md','docs/implementation-status.md','docs/m12-web.md',
+        'docs/qwen35-9b-cpu.example.json','docs/windows-package.md')) {
+        if ((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Refusing linked documentation file $file"
+        }
         Copy-Item -LiteralPath $file -Destination $docs.FullName
     }
+    foreach ($report in Get-ChildItem -LiteralPath 'docs' -Filter '*-results.md' -File) {
+        if ($report.Name -cnotmatch '^[a-z0-9-]+-results\.md$' -or ($report.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Unexpected results file name or link'
+        }
+        Copy-Item -LiteralPath $report.FullName -Destination $docs.FullName
+    }
+    foreach ($required in @('m8-results.md','m9-results.md','m10-results.md')) {
+        if (!(Test-Path -LiteralPath (Join-Path $docs.FullName $required) -PathType Leaf)) {
+            throw "Missing required report $required"
+        }
+    }
+    [ordered]@{
+        product = 'DumbAgent'
+        version = $version
+        profile = $Profile
+        target = $target
+        base_commit = $commit
+        uncommitted_changes = [bool]$changes
+        lockfile_sha256 = (Get-FileHash -LiteralPath 'Cargo.lock' -Algorithm SHA256).Hash
+        built_utc = [DateTime]::UtcNow.ToString('o')
+        distribution = 'experimental'
+        release_accepted = $false
+        signed_by_this_build = $false
+        runner_bundled = $false
+        runner_compatibility = 'docs/m8-results.md'
+        guide = 'docs/windows-package.md'
+    } | ConvertTo-Json | Set-Content -LiteralPath "$destination/build.json" -Encoding utf8
+    Write-PackageNotices $metadata.packages "$destination/THIRD_PARTY_NOTICES.txt"
     $hashes = Get-ChildItem -File -Recurse -LiteralPath $destination | Sort-Object FullName | ForEach-Object {
         "$((Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash)  $([IO.Path]::GetRelativePath($destination,$_.FullName))"
     }
     $hashes | Set-Content -LiteralPath "$destination/SHA256SUMS" -Encoding ascii
     $archive = "$destination.zip"
-    Compress-Archive -LiteralPath $destination -DestinationPath $archive
+    [IO.Compression.ZipFile]::CreateFromDirectory($destination,$archive,[IO.Compression.CompressionLevel]::Optimal,$true)
+    $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+    & "$PSScriptRoot/test-package-windows.ps1" -Archive $archive -Sha256 $digest -Window:$Window
+    "$digest  $name.zip" | Set-Content -LiteralPath "$archive.sha256" -Encoding ascii
     Get-FileHash -LiteralPath $archive | Format-List
 } finally {
     Pop-Location

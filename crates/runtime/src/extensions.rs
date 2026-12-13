@@ -18,6 +18,11 @@ pub(crate) struct Tools(pub Runtime);
     deny_unknown_fields
 )]
 enum Extra {
+    Sources {},
+    ResearchReport {
+        claims: Vec<Value>,
+    },
+    MeetingMinutes(crate::research::MeetingRequest),
     Transcribe {
         path: String,
     },
@@ -55,6 +60,10 @@ enum Extra {
     ListNotes {},
     Delegate {
         tasks: Vec<String>,
+        #[serde(default)]
+        roles: Vec<String>,
+        #[serde(default)]
+        trees: Vec<String>,
     },
     DeleteNote {
         title: String,
@@ -75,6 +84,9 @@ enum Extra {
 fn parse(call: &ToolCall) -> Result<Extra> {
     ensure!(call.args.is_object(), "도구 인자가 객체가 아닙니다");
     let action: Extra = serde_json::from_value(serde_json::to_value(call)?)?;
+    if let Extra::MeetingMinutes(request) = &action {
+        request.validate()?;
+    }
     if let Extra::SaveNote { text, .. } = &action {
         ensure!(
             !text.trim().is_empty() && text.len() <= 65536,
@@ -95,6 +107,55 @@ fn spec(name: &str, description: &str, risk: Risk) -> ToolSpec {
 }
 
 impl Tools {
+    fn mcp_identity(&self, server: &str) -> Result<(Value, PathBuf)> {
+        if let Some(remote) = self.0.config.remote_mcp.get(server) {
+            ensure!(
+                self.0.config.web && !self.0.config.mcp.contains_key(server),
+                "원격 MCP 비활성 또는 중복 서버 이름"
+            );
+            remote.validate(None, None)?;
+            return self.mcp_pin(hash(&serde_json::to_vec(&("https", server, remote))?));
+        }
+        let program = self
+            .0
+            .config
+            .mcp
+            .get(server)
+            .context("등록되지 않은 MCP 서버")?;
+        mcp::check_host_policy(&self.0.config.process_requirements)?;
+        ensure!(
+            program.executable.is_absolute(),
+            "MCP 서버는 절대 경로를 지정하세요"
+        );
+        let executable = hash(&fs::read(&program.executable)?);
+        let mut files = Vec::new();
+        for arg in &program.args {
+            let file = std::path::Path::new(arg);
+            if file.is_absolute() && file.is_file() {
+                ensure!(
+                    file.metadata()?.len() <= 64 * 1024 * 1024,
+                    "MCP 인자 파일 크기 확인"
+                );
+                files.push(hash(&fs::read(file)?));
+            }
+        }
+        let key = hash(&serde_json::to_vec(&(server, program, executable, files))?);
+        self.mcp_pin(key)
+    }
+    fn mcp_pin(&self, key: String) -> Result<(Value, PathBuf)> {
+        let path = self.0.config.data_dir.join("mcp-pins").join(&key);
+        let pin = if path.try_exists()? {
+            let pin = fs::read_to_string(&path)?;
+            ensure!(
+                pin.len() == 64 && pin.bytes().all(|b| b.is_ascii_hexdigit()),
+                "MCP 명세 기록 오류"
+            );
+            Some(pin)
+        } else {
+            None
+        };
+        Ok((json!({"program":key,"schema":pin}), path))
+    }
     fn personal(&self) -> PathBuf {
         self.0
             .config
@@ -134,11 +195,35 @@ impl Tools {
 
 #[async_trait]
 impl ToolExecutor for Tools {
+    fn file_digest(&self, path: &str) -> Option<String> {
+        self.0.local.file_digest(path)
+    }
+
+    async fn execute_stream(
+        &self,
+        prepared: Prepared,
+        cancel: CancellationToken,
+        output: tokio::sync::mpsc::Sender<String>,
+    ) -> Result<ToolResult> {
+        if prepared.call.name == "run_process" {
+            return self.0.local.execute_stream(prepared, cancel, output).await;
+        }
+        let call = prepared.call.clone();
+        let mut result = self.execute(prepared, cancel).await?;
+        self.0.sources.record(&call, &mut result)?;
+        if call.name == "fetch_url" && result.success && self.0.config.web_cache_days > 0 {
+            crate::web_cache::save(&self.0, &result.output)?;
+        }
+        Ok(result)
+    }
     fn after_success(&self, tool: &str) -> Option<String> {
         self.0.config.after_tools.get(tool).cloned()
     }
     fn change_id(&self, prepared: &Prepared) -> Option<String> {
-        if !matches!(prepared.call.name.as_str(), "apply_patch" | "create_file") {
+        if !matches!(
+            prepared.call.name.as_str(),
+            "apply_patch" | "create_file" | "apply_changes"
+        ) {
             return None;
         }
         // LocalTools validates its snapshot digest again immediately before committing the change.
@@ -157,14 +242,33 @@ impl ToolExecutor for Tools {
 
     fn specs(&self) -> Vec<ToolSpec> {
         let mut list = self.0.local.specs();
+        list.extend(crate::memory::specs());
+        list.extend(crate::drafts::specs());
+        list.extend(crate::web_cache::specs().into_iter().filter(|s| {
+            s.name != "web_search_diagnose"
+                || (self.0.config.web && self.0.config.search_endpoint.is_some())
+        }));
+        list.extend([
+            spec("sources","이 턴에 열어 본 자료와 출처 ID {}",Risk::Read),
+            spec("research_report",r#"자료 원문 대조, Markdown 반환 {"claims":[{"source":"S1","quote":"실제 문구","conflict":false}]}"#,Risk::Read),
+            spec("meeting_minutes",r#"결정과 할 일, 원문 줄·시각. 사용자가 지정한 path, note 또는 전사·영상 source ID 하나만 선택. {"path":"minutes.md","origin":"2026-12-12","timezone":"+09:00"} 기준일·시간대는 확인한 경우에만 지정. expected_sha256으로 변경 확인"#,Risk::Read),
+        ]);
         if self.0.config.workspace.join(".git").exists() {
             list.extend(crate::worktree::specs())
         }
         let policy = &self.0.config.desktop_actions;
-        if !policy.allowed_apps.is_empty() || !policy.allowed_hosts.is_empty() {
+        if self.0.desktop.is_some()
+            && (!policy.allowed_apps.is_empty() || !policy.allowed_hosts.is_empty())
+        {
             list.extend(crate::desktop_actions::specs().into_iter().filter(|s| {
                 if s.name == "desktop_open_url" {
                     self.0.config.web && !policy.allowed_hosts.is_empty()
+                } else if s.name.starts_with("desktop_browser_") {
+                    self.0.config.web
+                        && policy.driver_port.is_some()
+                        && !policy.allowed_hosts.is_empty()
+                        && (s.name != "desktop_browser_scroll"
+                            || (policy.browser_scroll && !policy.allowed_elements.is_empty()))
                 } else {
                     !policy.allowed_apps.is_empty() && !policy.allowed_windows.is_empty()
                 }
@@ -214,10 +318,16 @@ impl ToolExecutor for Tools {
                 Risk::Read,
             ));
         }
-        if !cfg.mcp.is_empty() {
+        if !cfg.mcp.is_empty() || (cfg.web && !cfg.remote_mcp.is_empty()) {
             list.push(spec(
                 "mcp_list",
-                &format!("MCP 명세 {{\"server\":\"이름\"}} 등록 {:?}", cfg.mcp.keys()),
+                &format!(
+                    "MCP 명세 {{\"server\":\"이름\"}} 등록 {:?}",
+                    cfg.mcp
+                        .keys()
+                        .chain(cfg.remote_mcp.keys().filter(|_| cfg.web))
+                        .collect::<Vec<_>>()
+                ),
                 Risk::Process,
             ));
             list.push(spec(
@@ -241,7 +351,7 @@ impl ToolExecutor for Tools {
             ))
         }
         list.extend([
-            spec("delegate",r#"독립 조회 1~3건 {"tasks":["대안 조사","관련 테스트 찾기"]}"#,Risk::Read),
+            spec("delegate",r#"독립 조사·제안 1~3건 {"tasks":["대안 조사"],"roles":["research"],"trees":["선택적 트리 ID"]}"#,Risk::Read),
             spec("list_notes","프로젝트 메모 목록 {}",Risk::Read),
             spec("read_note",r#"메모 {"title":"제목"}"#,Risk::Read),
             spec("save_note",r#"메모 저장 {"title":"제목","text":"내용"}"#,Risk::Write),
@@ -252,6 +362,24 @@ impl ToolExecutor for Tools {
         list
     }
     async fn prepare(&self, call: &ToolCall) -> Result<Prepared> {
+        if matches!(
+            call.name.as_str(),
+            "web_cache_read" | "web_cache_delete" | "web_search_diagnose"
+        ) {
+            return crate::web_cache::prepare(&self.0, call);
+        }
+        if call.name == "export_draft" {
+            return crate::drafts::prepare_export(&self.0, call).await;
+        }
+        if matches!(
+            call.name.as_str(),
+            "save_draft" | "list_drafts" | "simulate_delivery"
+        ) {
+            return crate::drafts::prepare(&self.0, call);
+        }
+        if matches!(call.name.as_str(), "remember" | "forget" | "recall") {
+            return crate::memory::prepare(&self.0, call);
+        }
         if call.name.starts_with("worktree_") {
             return crate::worktree::prepare(&self.0, call).await;
         }
@@ -265,23 +393,63 @@ impl ToolExecutor for Tools {
         let mut state = Value::Null;
         let preview = match parse(call)? {
             Extra::WebSearch { query } => {
-                format!("검색어 전송\n{}", web::destination(cfg, true, &query)?)
+                let (url, proof) = web::reviewed_destination(cfg, true, &query)?;
+                state = proof;
+                format!(
+                    "검색어 전송 · 검색 요약만 요청합니다.\n검색어 {query}\n목적지 {url}\n검색 서버가 이 질의를 외부 검색 엔진에 전달할 수 있습니다."
+                )
             }
             Extra::FetchUrl { url } => {
-                format!("원문 요청\n{}", web::destination(cfg, false, &url)?)
+                self.0.sources.check_fetch_limit(false)?;
+                let (target, proof) = web::reviewed_destination(cfg, false, &url)?;
+                state = proof;
+                format!(
+                    "원문 요청 · 평문 로컬 캐시 {}일 (0이면 저장 안 함)\n{target}\n실패한 요청을 포함해 한 턴에 최대 3회 조회합니다.",
+                    cfg.web_cache_days
+                )
             }
             Extra::McpList { server } | Extra::McpCall { server, .. } => {
+                state = self.mcp_identity(&server)?.0;
+                if let Some(remote) = cfg.remote_mcp.get(&server) {
+                    let target = if let Extra::McpCall {
+                        ref tool,
+                        ref arguments,
+                        ..
+                    } = parse(call)?
+                    {
+                        remote.validate(Some((tool, arguments)), state["schema"].as_str())?
+                    } else {
+                        remote.validate(None, None)?
+                    };
+                    let preview = format!(
+                        "원격 MCP · 익명 HTTPS · 자동 재시도 없음\n{target}\n허용 도구 {:?}\n요청 {}\n명세 {}\n응답 유실 시 서버에서 직접 확인하세요.",
+                        remote.tools, call.args, state["schema"]
+                    );
+                    return Ok(Prepared {
+                        call: call.clone(),
+                        state,
+                        preview,
+                    });
+                }
                 let program = cfg.mcp.get(&server).context("등록되지 않은 MCP 서버")?;
                 ensure!(
                     program.executable.is_absolute(),
                     "MCP 서버는 절대 경로를 지정하세요"
                 );
-                state = json!(hash(&fs::read(&program.executable)?));
                 format!(
-                    "MCP 서버 실행 · OS 격리 없음\n{} {:?}\n{}",
+                    "MCP 서버 실행 · OS 격리 없음\n파일·네트워크 접근은 사용자 권한을 따릅니다. CPU·메모리 제한 없음 · 응답 제한 90초\n{} {:?}\n실행 폴더 {}\n{}\n프로그램·인자 {}\n명세 {}",
                     program.executable.display(),
                     program.args,
-                    call.args
+                    program
+                        .executable
+                        .parent()
+                        .context("서버 실행 폴더 누락")?
+                        .display(),
+                    call.args,
+                    state["program"],
+                    state["schema"]
+                        .as_str()
+                        .unwrap_or("미확인 · mcp_list로 먼저 확인 가능")
                 )
             }
             Extra::RunHook { name } => {
@@ -312,6 +480,27 @@ impl ToolExecutor for Tools {
         })
     }
     async fn execute(&self, prepared: Prepared, cancel: CancellationToken) -> Result<ToolResult> {
+        if matches!(
+            prepared.call.name.as_str(),
+            "web_cache_read" | "web_cache_delete" | "web_search_diagnose"
+        ) {
+            return crate::web_cache::execute(&self.0, prepared, cancel).await;
+        }
+        if prepared.call.name == "export_draft" {
+            return crate::drafts::execute_export(&self.0, prepared, cancel).await;
+        }
+        if matches!(
+            prepared.call.name.as_str(),
+            "save_draft" | "list_drafts" | "simulate_delivery"
+        ) {
+            return crate::drafts::execute(&self.0, prepared, cancel);
+        }
+        if matches!(
+            prepared.call.name.as_str(),
+            "remember" | "forget" | "recall"
+        ) {
+            return crate::memory::execute(&self.0, prepared, cancel);
+        }
         if prepared.call.name.starts_with("worktree_") {
             return crate::worktree::execute(&self.0, prepared, cancel).await;
         }
@@ -331,10 +520,51 @@ impl ToolExecutor for Tools {
         let cfg = &self.0.config;
         let action = parse(&prepared.call)?;
         let output = match &action {
+            Extra::Sources {} => self.0.sources.index()?,
+            Extra::ResearchReport { claims } => {
+                let tools = Tools(self.0.clone());
+                let input = json!({"claims":claims});
+                tokio::task::spawn_blocking(move || {
+                    crate::research::verify_claims(&tools.0, &input, |title| tools.note(title))?;
+                    tools.0.sources.report(input)
+                })
+                .await??
+            }
+            Extra::MeetingMinutes(request) => {
+                let rt = self.0.clone();
+                let request = request.clone();
+                let note = request
+                    .note
+                    .as_deref()
+                    .map(|title| self.note(title))
+                    .transpose()?
+                    .flatten();
+                tokio::task::spawn_blocking(move || {
+                    crate::research::meeting(
+                        &rt,
+                        &request,
+                        note.as_ref().and_then(|v| v["text"].as_str()),
+                    )
+                })
+                .await??
+            }
             Extra::WebSearch { query: text } | Extra::FetchUrl { url: text } => {
                 let search = matches!(action, Extra::WebSearch { .. });
-                let url = web::destination(cfg, search, text)?;
-                tokio::select! {_=cancel.cancelled()=>anyhow::bail!("취소됨"),data=web::fetch(url,search)=>data?}
+                let (url, proof) = web::reviewed_destination(cfg, search, text)?;
+                ensure!(
+                    prepared.state == proof,
+                    "승인 이후 검색어·목적지·저장 설정이 변경되었습니다. 다시 검토하세요."
+                );
+                let operation = if search {
+                    web::Operation::Search
+                } else {
+                    web::Operation::Original
+                };
+                tokio::select! {
+                    biased;
+                    _=cancel.cancelled()=>anyhow::bail!("취소됨"),
+                    data=web::fetch(&self.0.sources, url, operation)=>data?,
+                }
             }
             Extra::Analyze { path, .. } | Extra::Transcribe { path } => {
                 let prompt = if let Extra::Analyze { prompt, .. } = &action {
@@ -344,35 +574,34 @@ impl ToolExecutor for Tools {
                 };
                 let tools = self.0.local.clone();
                 let path = path.clone();
-                let bytes = tokio::task::spawn_blocking(move || {
-                    tools.read_attachment(&path, 100 * 1024 * 1024)
+                let (bytes, input_hash) = tokio::task::spawn_blocking(move || -> Result<_> {
+                    let bytes = tools.read_attachment(&path, 100 * 1024 * 1024)?;
+                    let input_hash = hash(&bytes);
+                    Ok((bytes, input_hash))
                 })
                 .await??;
                 let runner = self.0.connect().await?;
-                let text = runner
-                    .media_bytes(&prepared.call.name, bytes, prompt, cancel)
-                    .await?;
-                if matches!(action, Extra::Transcribe { .. }) {
-                    let mut object: Value = serde_json::from_str(&text)?;
-                    if let Some(segments) = object["segments"].as_array_mut() {
-                        for seg in segments {
-                            for k in ["start", "end"] {
-                                if let Some(v) = seg[k].as_f64() {
-                                    seg[format!("{k}_ms")] = json!((v * 1000.0).round() as i64)
-                                }
-                            }
-                        }
-                    }
-                    object.to_string()
+                let mut object: Value = if matches!(action, Extra::Transcribe { .. }) {
+                    crate::audio::transcribe(bytes, &cancel, |part| {
+                        runner.media_bytes("transcribe", part, "", cancel.clone())
+                    })
+                    .await?
                 } else {
-                    text
-                }
+                    serde_json::from_str(
+                        &runner
+                            .media_bytes(&prepared.call.name, bytes, prompt, cancel)
+                            .await?,
+                    )?
+                };
+                ensure!(object.is_object(), "미디어 인식 결과 형식 오류");
+                object["input_sha256"] = json!(input_hash);
+                object.to_string()
             }
             Extra::McpList { server } | Extra::McpCall { server, .. } => {
-                let program = cfg.mcp.get(server).context("서버 없음")?;
+                let (identity, path) = self.mcp_identity(server)?;
                 ensure!(
-                    prepared.state == hash(&fs::read(&program.executable)?),
-                    "MCP 서버 파일이 변경되었습니다"
+                    prepared.state == identity,
+                    "MCP 서버 또는 명세가 변경되었습니다"
                 );
                 let target = if let Extra::McpCall {
                     tool, arguments, ..
@@ -382,7 +611,27 @@ impl ToolExecutor for Tools {
                 } else {
                     None
                 };
-                mcp::invoke(program, target, cancel).await?
+                let expected = target.and_then(|_| identity["schema"].as_str());
+                let reply = if let Some(remote) = cfg.remote_mcp.get(server) {
+                    mcp::invoke_remote(remote, target, cancel, expected).await?
+                } else {
+                    let program = cfg.mcp.get(server).context("서버 없음")?;
+                    mcp::invoke(program, &cfg.process_requirements, target, cancel, expected)
+                        .await?
+                };
+                if target.is_none() {
+                    let doc: Value = serde_json::from_str(&reply)?;
+                    let pin = doc["schema_sha256"]
+                        .as_str()
+                        .context("MCP 명세 해시 누락")?;
+                    let dir = path.parent().context("명세 경로 없음")?;
+                    fs::create_dir_all(dir)?;
+                    let mut staged = tempfile::NamedTempFile::new_in(dir)?;
+                    staged.write_all(pin.as_bytes())?;
+                    staged.as_file().sync_all()?;
+                    staged.persist(path)?;
+                }
+                reply
             }
             Extra::RunHook { name } => {
                 return self
@@ -405,7 +654,16 @@ impl ToolExecutor for Tools {
                 );
                 fs::read_to_string(path)?
             }
-            Extra::Delegate { tasks } => crate::review::review(&self.0, tasks, cancel).await?,
+            Extra::Delegate {
+                tasks,
+                roles,
+                trees,
+            } => {
+                let mut reservation = prepared.state.clone();
+                reservation["roles"] = json!(roles);
+                reservation["trees"] = json!(trees);
+                crate::review::review(&self.0, tasks, cancel, &reservation).await?
+            }
             Extra::ListNotes {} => {
                 let mut titles = Vec::new();
                 if self.personal().exists() {

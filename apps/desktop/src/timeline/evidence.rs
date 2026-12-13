@@ -3,13 +3,16 @@
 use crate::theme::*;
 use agent_core::{Event, EventData};
 use chrono::{DateTime, Local};
-use gpui::{Div, FontWeight, div, prelude::*, px, rgb};
+use gpui::{Div, FontWeight, div, prelude::*, px};
 use serde_json::Value;
+
+mod meeting;
 
 struct Entry {
     title: String,
     url: Option<String>,
     text: String,
+    points: Vec<meeting::Point>,
 }
 
 pub(super) struct Evidence {
@@ -33,7 +36,7 @@ pub(super) fn for_event(event: &Event, log: &[Event]) -> Option<Evidence> {
     }
     if !matches!(
         name.as_str(),
-        "web_search" | "fetch_url" | "transcribe" | "analyze"
+        "web_search" | "fetch_url" | "transcribe" | "analyze" | "meeting_minutes"
     ) {
         return None;
     }
@@ -69,6 +72,9 @@ fn time(value: &Value, name: &str) -> Option<u64> {
 
 fn parse(name: &str, text: &str, path: Option<&str>) -> Option<Evidence> {
     let data: Value = serde_json::from_str(text).ok()?;
+    if name == "meeting_minutes" {
+        return meeting::parse(&data);
+    }
     let mut entries = Vec::new();
     if matches!(name, "web_search" | "fetch_url") {
         let origin = data["source"].as_str()?.to_owned();
@@ -86,6 +92,7 @@ fn parse(name: &str, text: &str, path: Option<&str>) -> Option<Evidence> {
                 for hit in data["content"].as_array()? {
                     entries.push(Entry {
                         title: hit["title"].as_str().unwrap_or_default().to_owned(),
+                        points: vec![],
                         url: Some(hit["url"].as_str()?.to_owned()),
                         text: hit["preview"].as_str().unwrap_or_default().to_owned(),
                     });
@@ -95,6 +102,7 @@ fn parse(name: &str, text: &str, path: Option<&str>) -> Option<Evidence> {
             ("fetch_url", "original") => {
                 entries.push(Entry {
                     title: "본문".into(),
+                    points: vec![],
                     url: None,
                     text: data["content"].as_str()?.to_owned(),
                 });
@@ -123,6 +131,7 @@ fn parse(name: &str, text: &str, path: Option<&str>) -> Option<Evidence> {
     if let Some(answer) = media["answer"].as_str() {
         entries.push(Entry {
             title: "분석 결과".into(),
+            points: vec![],
             url: None,
             text: answer.to_owned(),
         });
@@ -134,6 +143,7 @@ fn parse(name: &str, text: &str, path: Option<&str>) -> Option<Evidence> {
         {
             entries.push(Entry {
                 title: "주의".into(),
+                points: vec![],
                 url: None,
                 text: reason.to_owned(),
             });
@@ -171,6 +181,7 @@ fn parse(name: &str, text: &str, path: Option<&str>) -> Option<Evidence> {
                 title,
                 url: None,
                 text: text.to_owned(),
+                points: vec![],
             },
         ));
     }
@@ -190,6 +201,7 @@ fn parse(name: &str, text: &str, path: Option<&str>) -> Option<Evidence> {
                 title,
                 url: None,
                 text: observation.to_owned(),
+                points: vec![],
             },
         ));
     }
@@ -199,6 +211,7 @@ fn parse(name: &str, text: &str, path: Option<&str>) -> Option<Evidence> {
         let text = media["text"].as_str()?;
         entries.push(Entry {
             title: "전사 내용".into(),
+            points: vec![],
             url: None,
             text: if text.trim().is_empty() {
                 "인식된 발화가 없습니다.".into()
@@ -221,7 +234,7 @@ impl Evidence {
             .entries
             .first()
             .map(|entry| entry.text.as_str())
-            .unwrap_or("검색 결과가 없습니다.");
+            .unwrap_or("추출한 항목이 없습니다.");
         format!(
             "{}  ·  {}\n\n{}",
             self.kind,
@@ -230,7 +243,7 @@ impl Evidence {
         )
     }
 
-    pub(super) fn panel(self) -> Div {
+    pub(super) fn panel(self, cx: &mut gpui::Context<crate::Desktop>) -> Div {
         let mut panel = column()
             .gap(px(9.))
             .font_family("Segoe UI")
@@ -242,9 +255,10 @@ impl Evidence {
                 p.child(label(format!("조회 시각  ·  {at}")))
             });
         if self.entries.is_empty() {
-            return panel.child(label("검색 결과가 없습니다."));
+            return panel.child(label("추출한 항목이 없습니다."));
         }
         let total = self.entries.len();
+        let mut index = 0;
         for entry in self.entries.into_iter().take(120) {
             panel = panel.child(
                 column()
@@ -266,6 +280,10 @@ impl Evidence {
                     })
                     .child(div().text_color(rgb(SUB)).child(entry.text)),
             );
+            for point in entry.points {
+                panel = panel.child(point.controls(index, cx));
+                index += 1;
+            }
         }
         if total > 120 {
             panel = panel.child(label(format!(

@@ -15,6 +15,11 @@ use std::{
 pub(super) const INLINE: usize = 16 * 1024;
 pub(super) const CAPACITY: u64 = 256 * 1024 * 1024;
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static READ_ATTEMPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(super) struct Artifacts {
     dir: PathBuf,
     lock: PathBuf,
@@ -112,6 +117,8 @@ impl Artifacts {
     }
 
     fn read(&self, hash: &str, bytes: u64) -> Result<Vec<u8>> {
+        #[cfg(test)]
+        READ_ATTEMPTS.set(READ_ATTEMPTS.get() + 1);
         ensure!(bytes <= CAPACITY, "산출물 크기 한도 초과");
         let path = self.path(hash)?;
         let meta = path
@@ -210,7 +217,9 @@ impl Artifacts {
                 );
             }
         }
-        Ok(serde_json::from_value(envelope)?)
+        let mut event: Event = serde_json::from_value(envelope)?;
+        event.data = agent_core::durable(event.data);
+        Ok(event)
     }
 
     /// Called only after the session deletion commits, while the exclusive

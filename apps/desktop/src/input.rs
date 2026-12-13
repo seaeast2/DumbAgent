@@ -1,10 +1,11 @@
 //! GPUI input adapter. Keep the editable buffer in UTF-8. Only native text
 //! services use UTF-16 offsets. A composition replaces its previous span.
+use crate::theme::{BLUE, rgb};
 use gpui::{
     Bounds, ClipboardItem, Context, ElementInputHandler, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
     Point, TextAlign, UTF16Selection, Window, WrappedLine, canvas, div, fill, point, prelude::*,
-    px, rgb, size,
+    px, size,
 };
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -128,6 +129,7 @@ pub struct Input {
     hint: &'static str,
     multiline: bool,
     dragging: bool,
+    pub(crate) after_paint: Option<Box<dyn FnOnce()>>,
 }
 
 impl EventEmitter<Submit> for Input {}
@@ -150,11 +152,16 @@ impl Input {
             hint,
             multiline,
             dragging: false,
+            after_paint: None,
         }
     }
 
     pub fn text(&self) -> &str {
         &self.buffer.value
+    }
+
+    pub fn composing(&self) -> bool {
+        self.buffer.composing.is_some()
     }
 
     pub fn set(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -173,7 +180,14 @@ impl Input {
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.buffer.composing.is_some() {
+        if self.composing() {
+            // If the IME left Enter for the view, commit the marked run.
+            // Propagating it would let GPUI insert the key as replacement text.
+            if event.keystroke.key == "enter" {
+                self.unmark_text(window, cx);
+                cx.stop_propagation();
+                window.prevent_default();
+            }
             return;
         }
         let key = event.keystroke.key.as_str();
@@ -326,6 +340,9 @@ impl Input {
             );
             window.paint_quad(fill(cursor, rgb(0xa4c4ff)));
         }
+        if let Some(callback) = self.after_paint.take() {
+            callback();
+        }
     }
 }
 
@@ -334,6 +351,7 @@ impl Render for Input {
         let input = cx.entity();
         div()
             .track_focus(&self.focus)
+            .focus_visible(|s| s.border_b_1().border_color(rgb(BLUE)))
             .w_full()
             .h(px(if self.multiline { LINE * 3. } else { LINE }))
             .overflow_hidden()

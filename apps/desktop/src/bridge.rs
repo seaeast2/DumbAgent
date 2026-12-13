@@ -1,7 +1,9 @@
 //! GPUI awaits events on its own executor. Only the worker owns the runtime
 //! and access to its database, processes and network clients.
+use crate::history::{self, Cursor, PAGE};
 use agent_core::{Control, Event, Mode, SessionSummary, ToolSpec};
 use anyhow::{Context, Result};
+use dumbagent_runtime::AttachmentReview;
 use dumbagent_runtime::schedule::{Entry, Job as ScheduledJob, Scheduler};
 use dumbagent_runtime::{Config, Runtime};
 use std::thread;
@@ -18,6 +20,7 @@ pub enum ScheduleRequest {
         until: Option<String>,
     },
     Cancel(String),
+    Pause(String, bool),
 }
 
 pub struct Snapshot {
@@ -45,6 +48,10 @@ fn schedule(config: Config, request: ScheduleRequest) -> Result<Snapshot> {
             worker.cancel(&id)?;
             Some(id)
         }
+        ScheduleRequest::Pause(id, paused) => {
+            worker.change(&id, Some(paused), None, None)?;
+            Some(id)
+        }
     };
     let entries = match selected.as_deref() {
         Some(id) => worker.logs(Some(id), 100)?,
@@ -58,6 +65,7 @@ fn schedule(config: Config, request: ScheduleRequest) -> Result<Snapshot> {
 }
 
 pub enum Request {
+    Worker(crate::worker::Action),
     ExportFile(String, std::path::PathBuf),
     Schedule(ScheduleRequest),
     Open {
@@ -65,7 +73,19 @@ pub enum Request {
         session: Option<String>,
         save: bool,
     },
-    Diagnose,
+    Configure(Box<Config>, Option<String>),
+    Earlier(String, u64),
+    Detail(String, u64),
+    Metadata(String, String, bool),
+    Directory(String),
+    Attachment(std::path::PathBuf),
+    Import(AttachmentReview, Mode),
+    Source {
+        path: String,
+        line: usize,
+        recorded: Option<String>,
+    },
+    PreviewRestore(String),
     History(String),
     Fork(String, Option<u64>),
     Export(String),
@@ -80,6 +100,7 @@ pub enum Request {
 }
 
 pub enum Update {
+    Worker(Box<crate::worker::Report>),
     Exported(String),
     Schedule(Snapshot),
     Opened(Box<Config>),
@@ -89,8 +110,21 @@ pub enum Update {
     Sessions(Vec<SessionSummary>),
     History(String, Vec<Event>),
     Diagnosis(String),
-    Restored(String),
-    Started(String, Control),
+    ModelInfo(Option<agent_core::ModelInfo>),
+    DesktopStop(Option<CancellationToken>),
+    RestoreFinished(Result<String, String>),
+    Started(String, String, Control),
+    Replay(String, Vec<Event>),
+    Earlier(String, u64, Vec<Event>),
+    Detail(Event, bool),
+    Preferences(history::Preferences),
+    Directory(String, Vec<String>),
+    Attachment(String),
+    Import(AttachmentReview),
+    Source(String, String, Option<bool>),
+    PreviewRestore(String, String),
+    Delta(String),
+    Terminal(String),
     Event(Event),
     Failed(String),
     Idle,
@@ -145,18 +179,53 @@ impl Drop for Bridge {
     }
 }
 
+// The receiver can still be alive when GPUI stops polling it. In that case
+// waiting for space in the bounded queue must not block the worker join.
+struct WindowUpdates {
+    tx: mpsc::Sender<Update>,
+    shutdown: CancellationToken,
+}
+
+impl WindowUpdates {
+    async fn while_open(&self, delivery: impl Future<Output = Result<()>>) -> Result<()> {
+        tokio::select! {
+            biased;
+            _ = self.shutdown.cancelled() => anyhow::bail!("창이 닫혔습니다."),
+            _ = self.tx.closed() => anyhow::bail!("창이 닫혔습니다."),
+            result = delivery => result,
+        }
+    }
+
+    async fn send(&self, update: Update) -> Result<()> {
+        self.while_open(async {
+            self.tx
+                .send(update)
+                .await
+                .map_err(|_| anyhow::anyhow!("창이 닫혔습니다."))
+        })
+        .await
+    }
+}
+
 async fn serve(
     mut jobs: mpsc::Receiver<Job>,
     events: mpsc::Sender<Update>,
     stop: CancellationToken,
 ) {
     let mut runtime = None;
+    let mut cursor = Cursor::default();
+    let events = WindowUpdates {
+        tx: events,
+        shutdown: stop.clone(),
+    };
     loop {
         let job = tokio::select! {
+            biased;
             _ = stop.cancelled() => break,
+            _ = events.tx.closed() => break,
             job = jobs.recv() => match job { Some(job) => job, None => break },
         };
-        if let Err(err) = process(job, &mut runtime, &events).await {
+        if let Err(err) = process(job, &mut runtime, &events, &mut cursor).await {
             let _ = events.send(Update::Failed(format!("{err:#}"))).await;
         }
         if events.send(Update::Idle).await.is_err() {
@@ -171,36 +240,84 @@ async fn serve(
 async fn process(
     job: Job,
     active: &mut Option<Runtime>,
-    events: &mpsc::Sender<Update>,
+    events: &WindowUpdates,
+    cursor: &mut Cursor,
 ) -> Result<()> {
-    let send = |update| async move {
-        events
-            .send(update)
-            .await
-            .map_err(|_| anyhow::anyhow!("창이 닫혔습니다."))
-    };
+    let send = |update| events.send(update);
     let token = job.token;
-    let request = job.request;
+    let configure = matches!(&job.request, Request::Configure(..));
+    let request = match job.request {
+        Request::Configure(config, session) => Request::Open {
+            config,
+            session,
+            save: true,
+        },
+        other => other,
+    };
     if let Request::Open {
         config,
         session,
         save,
     } = request
     {
-        let next = Runtime::open((*config).clone())?;
+        let mut next = Runtime::open((*config).clone())?;
         let sessions = next.sessions()?;
-        let specs = next.specs();
-        let history = session
-            .map(|id| next.history(&id).map(|log| Update::History(id, log)))
-            .transpose()?;
-        if save {
-            config.save()?;
+        let prefs = history::preferences(&next, None)?;
+        let mut new_cursor = Cursor::default();
+        let history = if let Some(id) = session {
+            anyhow::ensure!(
+                sessions
+                    .iter()
+                    .any(|s| s.id == id && s.workspace == next.config.workspace),
+                "다른 프로젝트의 세션입니다."
+            );
+            let log = next.history_heads(&id, None, PAGE)?;
+            new_cursor.open(id.clone(), &log)?;
+            Some(Update::History(id, log))
+        } else {
+            None
+        };
+        let mut report = None;
+        if configure {
+            let result = tokio::select! {
+                _ = token.cancelled() => Err(anyhow::anyhow!("연결 시험을 취소했습니다.")),
+                report = next.diagnose_with(Some(180),token.clone()) => report,
+            };
+            match result {
+                Ok(value) => report = Some(value),
+                Err(err) => {
+                    next.shutdown().await;
+                    return Err(err.context("설정을 적용하지 않았습니다"));
+                }
+            }
         }
+        if token.is_cancelled() {
+            next.shutdown().await;
+            return Ok(());
+        }
+        if save && let Err(err) = config.save() {
+            next.shutdown().await;
+            return Err(err);
+        }
+        *cursor = new_cursor;
+        let registration = next.enable_desktop().err();
+        let desktop_stop = next.desktop_stop();
+        let specs = next.specs();
+        let info = next.model_info();
         if let Some(old) = active.replace(next) {
             old.shutdown().await;
         }
         send(Update::Specs(specs)).await?;
         send(Update::Opened(config)).await?;
+        send(Update::DesktopStop(desktop_stop)).await?;
+        if let Some(error) = registration {
+            send(Update::Failed(error.to_string())).await?;
+        }
+        send(Update::ModelInfo(info)).await?;
+        send(Update::Preferences(prefs)).await?;
+        if let Some(report) = report {
+            send(Update::Diagnosis(report)).await?;
+        }
         send(Update::Sessions(sessions)).await?;
         if let Some(history) = history {
             send(history).await?;
@@ -211,24 +328,111 @@ async fn process(
         .as_ref()
         .context("먼저 설정에서 프로젝트와 러너를 지정하세요.")?;
     match request {
+        Request::Worker(action) => {
+            if !token.is_cancelled() {
+                let report = crate::worker::apply(runtime.config.clone(), action).await?;
+                send(Update::Worker(Box::new(report))).await?;
+            }
+        }
         Request::Schedule(request) => {
             send(Update::Schedule(schedule(runtime.config.clone(), request)?)).await?;
             send(Update::Sessions(runtime.sessions()?)).await?;
         }
-        Request::Open { .. } => unreachable!(),
+        Request::Open { .. } | Request::Configure(..) => unreachable!(),
+        Request::Earlier(id, before) => {
+            let events = runtime.history_heads(&id, Some(before), PAGE)?;
+            send(Update::Earlier(id, before, events)).await?;
+        }
+        Request::Detail(id, seq) => {
+            let event = runtime.history_event(&id, seq)?;
+            let changed = history::inputs_changed(runtime, &event);
+            send(Update::Detail(event, changed)).await?;
+        }
+        Request::Directory(path) => {
+            let entries = runtime.local().list_directory(&path)?;
+            send(Update::Directory(path, entries)).await?;
+        }
+        Request::Attachment(path) => {
+            if let Some(relative) = runtime.attachment_path(&path)? {
+                send(Update::Attachment(relative)).await?;
+            } else {
+                send(Update::Import(runtime.review_import(&path)?)).await?;
+            }
+        }
+        Request::Import(review, mode) => {
+            anyhow::ensure!(!token.is_cancelled(), "첨부 복사를 취소했습니다.");
+            send(Update::Attachment(
+                runtime.import_attachment(&review, mode, &token).await?,
+            ))
+            .await?;
+        }
+        Request::Metadata(id, title, pinned) => {
+            send(Update::Preferences(history::preferences(
+                runtime,
+                Some((id, Some(title), pinned)),
+            )?))
+            .await?
+        }
+        Request::PreviewRestore(id) => {
+            let preview = runtime.local().preview_restore(&id)?;
+            send(Update::PreviewRestore(id, preview)).await?;
+        }
+        Request::Source {
+            path,
+            line,
+            recorded,
+        } => {
+            let bytes = runtime.local().read_attachment(&path, 1024 * 1024)?;
+            let file = std::str::from_utf8(&bytes)?.trim_start_matches('\u{feff}');
+            let lines: Vec<_> = file.lines().collect();
+            let matches = recorded.as_deref().and_then(|previous| {
+                let mut same = true;
+                let mut count = 0;
+                for record in previous.lines() {
+                    let (n, body) = record.strip_prefix(&format!("{path}:"))?.split_once(": ")?;
+                    let index = n.parse::<usize>().ok()?.checked_sub(1)?;
+                    same &= lines.get(index) == Some(&body);
+                    count += 1;
+                }
+                (count > 0).then_some(same)
+            });
+            let mut text = String::new();
+            for (i, body) in lines
+                .iter()
+                .enumerate()
+                .take(line.saturating_add(60))
+                .skip(line.saturating_sub(12))
+            {
+                let marker = if i + 1 == line { "›" } else { " " };
+                text.push_str(&format!("{marker} {:4}  {body}\n", i + 1));
+            }
+            anyhow::ensure!(
+                !text.is_empty() || lines.is_empty(),
+                "해당 줄을 찾을 수 없습니다."
+            );
+            send(Update::Source(path, text, matches)).await?;
+        }
         Request::History(id) => {
-            let log = runtime.history(&id)?;
+            let log = runtime.history_heads(&id, None, PAGE)?;
+            cursor.open(id.clone(), &log)?;
             send(Update::History(id, log)).await?;
         }
         Request::Fork(id, through) => {
             let branch = runtime.fork(&id, through)?;
-            let log = runtime.history(&branch)?;
+            let log = runtime.history_heads(&branch, None, PAGE)?;
+            cursor.open(branch.clone(), &log)?;
             send(Update::History(branch, log)).await?;
             send(Update::Sessions(runtime.sessions()?)).await?;
         }
         Request::Delete(id) => {
             runtime.delete(&id)?;
+            *cursor = Cursor::default();
             send(Update::Deleted).await?;
+            send(Update::Preferences(history::preferences(
+                runtime,
+                Some((id, None, false)),
+            )?))
+            .await?;
             send(Update::Sessions(runtime.sessions()?)).await?;
         }
         Request::Export(id) => send(Update::Export(runtime.export(&id)?)).await?,
@@ -242,57 +446,99 @@ async fn process(
                 .context("기존 파일을 덮어쓰지 않습니다. 저장할 새 이름을 선택하세요.")?;
             send(Update::Exported(destination.display().to_string())).await?;
         }
-        Request::Refresh => send(Update::Sessions(runtime.sessions()?)).await?,
-        Request::Diagnose => {
-            let report = tokio::select! {
-                _ = token.cancelled() => return Ok(()),
-                report = runtime.diagnose() => report?,
-            };
-            send(Update::Diagnosis(report)).await?;
-            send(Update::Specs(runtime.specs())).await?;
+        Request::Refresh => {
+            send(Update::Sessions(runtime.sessions()?)).await?;
+            send(Update::Preferences(history::preferences(runtime, None)?)).await?;
+            events
+                .while_open(cursor.refresh(runtime, &events.tx))
+                .await?;
         }
         Request::Restore(id) => {
-            send(Update::Restored(runtime.restore(&id)?)).await?;
+            let result = runtime.restore(&id).map_err(|error| format!("{error:#}"));
+            send(Update::RestoreFinished(result)).await?;
         }
         Request::Turn {
             session,
             prompt,
             mode,
         } => {
+            let new = session.is_none();
             let mut handle = tokio::select! {
+                biased;
+                _ = events.tx.closed() => anyhow::bail!("창이 닫혔습니다."),
                 _ = token.cancelled() => anyhow::bail!("시작을 취소했습니다."),
                 started = runtime.start(session, prompt, mode) => started?,
             };
-            if send(Update::Started(handle.session_id, handle.control.clone()))
-                .await
-                .is_err()
-            {
+            let delivery = forward_turn(runtime, cursor, &events.tx, &mut handle, new, token);
+            if let Err(error) = events.while_open(delivery).await {
+                // The agent stores TurnEnded and releases its session lease
+                // before closing this channel. Keep Tokio alive until then.
                 handle.control.cancel();
-                return Ok(());
+                while handle.events.recv().await.is_some() {}
+                return Err(error);
             }
-            send(Update::Specs(runtime.specs())).await?;
-            let mut cancelled = false;
-            loop {
-                tokio::select! {
-                    _ = token.cancelled(), if !cancelled => {
-                        handle.control.cancel();
-                        cancelled = true;
-                    },
-                    event = handle.events.recv() => match event {
-                        Some(event) => {
-                            if send(Update::Event(event)).await.is_err() {
-                                handle.control.cancel();
-                                break;
-                            }
-                        },
-                        None => break,
-                    }
-                }
-            }
+            events
+                .while_open(cursor.refresh(runtime, &events.tx))
+                .await?;
             send(Update::Sessions(runtime.sessions()?)).await?;
         }
     }
     Ok(())
+}
+
+// Only delivery to the UI can be dropped on exit. The caller retains the
+// agent handle so it can cancel and drain the turn even during startup.
+async fn forward_turn(
+    runtime: &Runtime,
+    cursor: &mut Cursor,
+    tx: &mpsc::Sender<Update>,
+    handle: &mut agent_core::AgentHandle,
+    new: bool,
+    token: CancellationToken,
+) -> Result<()> {
+    let send = |update| async move {
+        tx.send(update)
+            .await
+            .map_err(|_| anyhow::anyhow!("창이 닫혔습니다."))
+    };
+    if new {
+        cursor.open(handle.session_id.clone(), &[])?;
+    }
+    send(Update::Started(
+        handle.session_id.clone(),
+        handle.turn_id.clone(),
+        handle.control.clone(),
+    ))
+    .await?;
+    send(Update::Specs(runtime.specs())).await?;
+    send(Update::ModelInfo(runtime.model_info())).await?;
+    let mut cancelled = false;
+    let stop = runtime.desktop_stop().unwrap_or_default();
+    let armed = !stop.is_cancelled();
+    loop {
+        tokio::select! {
+            _ = stop.cancelled(), if armed && !cancelled => {
+                handle.control.cancel();
+                cancelled = true;
+            }
+            _ = token.cancelled(), if !cancelled => {
+                handle.control.cancel();
+                cancelled = true;
+            }
+            Some(text) = handle.deltas.recv() => { let _ = tx.try_send(Update::Delta(text)); }
+            Some(text) = handle.terminal.recv() => { let _ = tx.try_send(Update::Terminal(text)); }
+            event = handle.events.recv() => {
+                let Some(event) = event else { return Ok(()) };
+                // Never show a late chunk under a subsequent tool or model invocation.
+                match event.data {
+                    agent_core::EventData::ToolFinished { .. } => while handle.terminal.try_recv().is_ok() {},
+                    agent_core::EventData::ModelFinished { .. } | agent_core::EventData::UserInput { .. } => while handle.deltas.try_recv().is_ok() {},
+                    _ => {}
+                }
+                cursor.live(runtime, event, tx).await?;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -321,6 +567,129 @@ mod tests {
             }
         }
         Ok(events)
+    }
+
+    #[tokio::test]
+    async fn shutdown_with_full_window_queue_persists_cancelled_turn() -> Result<()> {
+        closing_during_approval(true).await
+    }
+
+    #[tokio::test]
+    async fn disconnected_window_cancels_pending_approval_without_another_event() -> Result<()> {
+        closing_during_approval(false).await
+    }
+
+    async fn closing_during_approval(full: bool) -> Result<()> {
+        use agent_core::SessionStore;
+        use tokio::time::{sleep, timeout};
+
+        let root = tempfile::tempdir()?;
+        let config = Config {
+            workspace: root.path().join("project"),
+            data_dir: root.path().join("data"),
+            ..Config::default()
+        };
+        fs::create_dir(&config.workspace)?;
+        let (commands, jobs) = mpsc::channel(1);
+        let (events, mut updates) = mpsc::channel(8);
+        let stop = CancellationToken::new();
+        let bridge = Bridge {
+            commands,
+            stop: stop.clone(),
+        };
+        let mut worker = tokio::spawn(serve(jobs, events.clone(), stop.clone()));
+        let open = bridge.send(Request::Open {
+            config: Box::new(config.clone()),
+            session: None,
+            save: false,
+        })?;
+        drain(&mut updates, &open).await?;
+        if full {
+            while events.try_send(Update::Idle).is_ok() {}
+        }
+        drop(events);
+        bridge.send(Request::Turn {
+            session: None,
+            prompt: r#"/tool create_file {"path":"no.txt","content":"blocked"}"#.into(),
+            mode: Mode::Edit,
+        })?;
+        let store = dumbagent_store::Store::open(&config.data_dir)?;
+        let session = timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(session) = store.sessions()?.first()
+                    && store
+                        .history(&session.id, 0)?
+                        .iter()
+                        .any(|e| matches!(e.data, EventData::ApprovalRequested { .. }))
+                {
+                    break anyhow::Ok(session.id.clone());
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await??;
+        if full {
+            stop.cancel();
+        } else {
+            updates.close();
+        }
+        timeout(Duration::from_secs(3), &mut worker)
+            .await
+            .context("window shutdown stalled")??;
+        let log = store.history(&session, 0)?;
+        assert!(matches!(
+            log.last().map(|e| &e.data),
+            Some(EventData::TurnEnded {
+                status: Status::Cancelled,
+                ..
+            })
+        ));
+        assert!(!config.workspace.join("no.txt").exists());
+        let _lease = store.acquire(&session, &config.workspace.canonicalize()?)?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn failed_settings_probe_retains_active_workspace() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut config = Config {
+            workspace: temp.path().join("working"),
+            data_dir: temp.path().join("data"),
+            ..Config::default()
+        };
+        fs::create_dir(&config.workspace)?;
+        fs::write(config.workspace.join("kept.txt"), "kept")?;
+        let (bridge, mut updates, worker) = Bridge::launch()?;
+        let open = bridge.send(Request::Open {
+            config: Box::new(config.clone()),
+            session: None,
+            save: false,
+        })?;
+        drain(&mut updates, &open).await?;
+        config.workspace = temp.path().join("candidate");
+        fs::create_dir(&config.workspace)?;
+        config.runner.endpoint = Some("invalid-address".to_owned());
+        bridge.send(Request::Configure(Box::new(config), None))?;
+        let mut failed = false;
+        loop {
+            match tokio::time::timeout(Duration::from_secs(10), updates.recv()).await? {
+                Some(Update::Opened(_)) => anyhow::bail!("실패한 설정이 적용되었습니다."),
+                Some(Update::Failed(_)) => failed = true,
+                Some(Update::Idle) | None => break,
+                _ => {}
+            }
+        }
+        assert!(failed);
+        let token = bridge.send(Request::Turn {
+            session: None,
+            mode: Mode::ReadOnly,
+            prompt: r#"/tool list_files {}"#.into(),
+        })?;
+        let events = drain(&mut updates, &token).await?;
+        assert!(events.iter().any(|event|matches!(&event.data,EventData::ToolFinished{result,..} if result.output.contains("kept.txt"))));
+        drop(bridge);
+        worker.join().unwrap();
+        Ok(())
     }
 
     #[tokio::test]

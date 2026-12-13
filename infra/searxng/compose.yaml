@@ -1,0 +1,12 @@
+name: dumbagent-searxng
+services:
+  searxng:
+    image: "docker.io/searxng/searxng@${SEARXNG_DIGEST:?Set SEARXNG_DIGEST}"
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - ./config:/etc/searxng
+      - searxng-data:/var/cache/searxng
+    restart: unless-stopped
+volumes:
+  searxng-data: {}

@@ -2,6 +2,7 @@
 #[cfg(test)]
 mod artifact_tests;
 mod artifacts;
+mod pages;
 use agent_core::{Event, EventData, SessionLease, SessionStore, SessionSummary, Status, id};
 use anyhow::{Context, Result, ensure};
 use artifacts::Artifacts;
@@ -18,6 +19,27 @@ pub struct Store {
     db: Mutex<Connection>,
     locks: PathBuf,
     artifacts: Artifacts,
+    _usage: File,
+}
+
+/// All local stores, workers and configuration writers hold a shared lease.
+/// A cold backup requires exclusive access before inspecting any mutable data.
+pub fn data_lease(dir: &Path, exclusive: bool) -> Result<File> {
+    let locks = dir.join("locks");
+    fs::create_dir_all(&locks)?;
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(locks.join("maintenance.lock"))?;
+    if exclusive {
+        fs2::FileExt::try_lock_exclusive(&file)
+            .context("앱 또는 예약 워커가 데이터 폴더를 사용 중입니다")?;
+    } else {
+        fs2::FileExt::try_lock_shared(&file).context("데이터 백업 중입니다")?;
+    }
+    Ok(file)
 }
 struct Lease {
     _session: File,
@@ -42,7 +64,7 @@ fn validate(session: &str) -> Result<()> {
 impl Store {
     pub fn open(dir: &Path) -> Result<Self> {
         let locks = dir.join("locks");
-        fs::create_dir_all(&locks)?;
+        let usage = data_lease(dir, false)?;
         let mut db = Connection::open(dir.join("sessions.sqlite3"))?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch(
@@ -66,6 +88,7 @@ impl Store {
             db: Mutex::new(db),
             locks,
             artifacts: Artifacts::open(dir)?,
+            _usage: usage,
         })
     }
     fn db(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {
@@ -95,7 +118,7 @@ impl Store {
         Ok(q.query_map([], |row| {
             Ok(SessionSummary {
                 id: row.get(0)?,
-                title: row.get(1)?,
+                title: agent_core::redact(&row.get::<_, String>(1)?),
                 workspace: PathBuf::from(row.get::<_, String>(2)?),
                 updated_ms: row.get(3)?,
             })
@@ -150,6 +173,9 @@ impl Store {
 }
 
 impl SessionStore for Store {
+    fn recent(&self, session: &str, limit: usize) -> Result<Vec<Event>> {
+        self.history_tail(session, limit)
+    }
     fn acquire(&self, session: &str, workspace: &Path) -> Result<Box<dyn SessionLease>> {
         validate(session)?;
         let lease = Lease {
@@ -180,7 +206,7 @@ impl SessionStore for Store {
             }
         }
         // A crashed process loses both OS locks. Do not replay effects.
-        if let Some(last) = self.history(session, 0)?.last()
+        if let Some(last) = self.history_tail(session, 1)?.last()
             && !matches!(last.data, EventData::TurnEnded { .. })
         {
             let warning = "이전 실행이 중단되었습니다. 미완료 도구 결과는 불명입니다. 재실행 전에 실제 변경을 확인하세요.";
@@ -188,6 +214,11 @@ impl SessionStore for Store {
                 session,
                 &last.turn_id,
                 EventData::TurnEnded {
+                    outcome: Some(agent_core::TaskOutcome {
+                        state: "unknown".into(),
+                        outstanding: vec![warning.into()],
+                        ..Default::default()
+                    }),
                     status: Status::Failed,
                     message: warning.into(),
                 },
@@ -196,6 +227,7 @@ impl SessionStore for Store {
         Ok(Box::new(lease))
     }
     fn append(&self, session: &str, turn: &str, data: EventData) -> Result<Event> {
+        let data = agent_core::durable(data);
         let mut db = self.db()?;
         let _files = self.artifacts.lock(true)?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -289,6 +321,7 @@ mod tests {
             &key,
             "a",
             EventData::TurnStarted {
+                contract: None,
                 prompt: "저장".into(),
                 mode: Mode::Edit,
             },

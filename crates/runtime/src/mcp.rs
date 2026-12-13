@@ -1,5 +1,10 @@
-//! One approved stdio server invocation. No outbound transports or server-
-//! initiated elicitation, sampling, file access, or shell command expansion.
+//! One approved invocation. No server-initiated elicitation, sampling, file
+//! access, or shell command expansion. HTTPS has a separate opt-in policy.
+#[cfg(test)]
+mod host_tests;
+mod remote;
+pub use remote::RemoteServer;
+pub(crate) use remote::invoke as invoke_remote;
 use std::{collections::HashSet, process::Stdio, time::Duration};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -12,17 +17,39 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use crate::Program;
+use dumbagent_tools::ProcessRequirements;
 
 const CURRENT: &str = "2026-07-28";
 const LEGACY: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_LINE: usize = 1 << 20;
 
+// Stdio launches its own long-lived child. Its Windows job reaps children
+// but cannot enforce the resource policy of the run_process launcher.
+pub(crate) fn check_host_policy(policy: &ProcessRequirements) -> Result<()> {
+    ensure!(
+        !policy.workspace_only,
+        "로컬 MCP는 작업 폴더 쓰기 격리를 지원하지 않아 실행하지 않습니다"
+    );
+    ensure!(
+        !policy.offline,
+        "로컬 MCP는 네트워크 격리를 지원하지 않아 실행하지 않습니다"
+    );
+    ensure!(
+        policy.cpu_seconds.is_none() && policy.memory_mib.is_none(),
+        "로컬 MCP는 CPU·메모리 제한을 지원하지 않아 실행하지 않습니다"
+    );
+    Ok(())
+}
+
 pub(crate) async fn invoke(
     program: &Program,
+    policy: &ProcessRequirements,
     tool: Option<(&str, &Value)>,
     cancel: CancellationToken,
+    expected: Option<&str>,
 ) -> Result<String> {
     ensure!(!cancel.is_cancelled(), "MCP 실행 취소");
+    check_host_policy(policy)?;
     let path = &program.executable;
     ensure!(
         path.is_absolute() && path.is_file(),
@@ -69,7 +96,7 @@ pub(crate) async fn invoke(
     let result = tokio::select! {
         biased;
         _ = cancel.cancelled() => Err(anyhow!("MCP 요청 취소")),
-        result = timeout(Duration::from_secs(90), rpc.execute(tool)) =>
+        result = timeout(Duration::from_secs(90), rpc.execute_pinned(tool,expected)) =>
             result.unwrap_or_else(|_| Err(anyhow!("MCP 응답 시간 초과"))),
     };
     if let Some(id) = rpc.pending {
@@ -92,6 +119,7 @@ pub(crate) async fn invoke(
 }
 
 struct Rpc<R, W> {
+    remote: Option<remote::Http>,
     reader: R,
     writer: W,
     modern: bool,
@@ -103,6 +131,7 @@ struct Rpc<R, W> {
 impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
     fn new(reader: R, writer: W) -> Self {
         Self {
+            remote: None,
             reader,
             writer,
             modern: true,
@@ -131,8 +160,11 @@ impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                 "io.modelcontextprotocol/clientCapabilities": {},
             });
         }
-        self.send(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))
-            .await?;
+        let message = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+        if let Some(http) = &self.remote {
+            return http.exchange(&message, &mut self.remaining).await;
+        }
+        self.send(message).await?;
         self.pending = Some(id);
         for _ in 0..64 {
             let mut bytes = Vec::new();
@@ -180,8 +212,11 @@ impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
     async fn negotiate(&mut self) -> Result<()> {
         // 2026-07-28 stdio discovery precedes any legacy handshake. Only
         // discovery can fall back. Never retry an actual tool call.
+        // The first exchange includes cold process startup (often longer than
+        // five seconds during a Windows build). Do not misclassify that delay
+        // as a legacy endpoint. The 90 s total deadline and cancellation still apply.
         let probe = timeout(
-            Duration::from_secs(5),
+            Duration::from_secs(25),
             self.exchange("server/discover", json!({})),
         )
         .await;
@@ -205,6 +240,10 @@ impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
                 return Err(rpc_error(&message["error"]));
             }
         }
+        ensure!(
+            self.remote.is_none(),
+            "원격 MCP 명세 확인 실패. 호환 요청으로 다시 전송하지 않습니다."
+        );
         self.modern = false;
         let result = completed(
             self.exchange(
@@ -252,11 +291,29 @@ impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> Rpc<R, W> {
         bail!("MCP 도구 목록 페이지 제한 초과")
     }
 
+    #[cfg(test)]
     async fn execute(&mut self, tool: Option<(&str, &Value)>) -> Result<String> {
+        self.execute_pinned(tool, None).await
+    }
+    async fn execute_pinned(
+        &mut self,
+        tool: Option<(&str, &Value)>,
+        expected: Option<&str>,
+    ) -> Result<String> {
         self.negotiate().await?;
         let tools = self.list().await?;
+        let schema = format!(
+            "{:x}",
+            <sha2::Sha256 as sha2::Digest>::digest(serde_json::to_vec(&tools)?)
+        );
+        if let Some(expected) = expected {
+            ensure!(
+                expected == schema,
+                "MCP 명세가 바뀌었습니다. mcp_list로 다시 검토하세요"
+            );
+        }
         let Some((name, args)) = tool else {
-            return Ok(json!({"tools":tools}).to_string());
+            return Ok(json!({"tools":tools,"schema_sha256":schema}).to_string());
         };
         let spec = tools
             .iter()
@@ -394,6 +451,16 @@ mod tests {
             .collect()
     }
 
+    #[tokio::test]
+    async fn schema_drift_stops_before_tools_call() {
+        let mut rpc = fixture(vec![discover(), result(2, json!({"tools":[tool()]}))]);
+        let err = rpc
+            .execute_pinned(Some(("count", &json!({"n":1}))), Some("stale"))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("명세"));
+        assert_eq!(requests(&rpc.writer).len(), 2);
+    }
     #[tokio::test]
     async fn modern_discovery_pagination_and_schema_checked_call() {
         let mut rpc = fixture(vec![

@@ -37,5 +37,9 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation","Win32_Storage_
 [profile.dev]
 debug = 0
 
+# Rehash the selected executable at every approval boundary, even in debug.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 opt-level = 2

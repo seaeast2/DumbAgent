@@ -1,7 +1,13 @@
 //! Shared execution contract. Neither the UI nor a model can authorize a tool.
 mod engine;
+mod privacy;
 mod prompt;
+mod repair;
+mod schema;
+pub use privacy::{durable, redact, sensitive};
 mod source;
+mod task;
+pub use task::{CheckRun, TaskContract, TaskOutcome};
 mod verification;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -11,6 +17,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+pub use verification::verified_test_count;
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct ModelInfo {
@@ -22,6 +29,9 @@ pub struct ModelInfo {
 
 #[derive(Debug, Clone, Default)]
 pub struct ModelRequest {
+    pub session_id: Option<String>,
+    pub delta: Option<mpsc::Sender<String>>,
+    pub tools: Vec<ToolSpec>,
     pub system: String,
     pub user: String,
     pub json: bool,
@@ -30,6 +40,7 @@ pub struct ModelRequest {
 
 #[derive(Debug, Clone, Default)]
 pub struct ModelReply {
+    pub stats: Option<Value>,
     pub text: String,
     pub finish_reason: String,
     pub prompt_tokens: usize,
@@ -100,6 +111,11 @@ impl ToolResult {
 
 #[async_trait]
 pub trait ToolExecutor: Send + Sync {
+    /// Hash a bounded, policy-readable project file. Never fall back to opening
+    /// an arbitrary path provided by an old event in the core.
+    fn file_digest(&self, _path: &str) -> Option<String> {
+        None
+    }
     fn specs(&self) -> Vec<ToolSpec>;
     /// Resolve path-specific instructions as untrusted context only.
     async fn guidance_for(&self, _file: &str) -> Option<String> {
@@ -116,6 +132,14 @@ pub trait ToolExecutor: Send + Sync {
     /// Validation and preview only. Must not have observable side effects.
     async fn prepare(&self, call: &ToolCall) -> Result<Prepared>;
     async fn execute(&self, action: Prepared, cancel: CancellationToken) -> Result<ToolResult>;
+    async fn execute_stream(
+        &self,
+        action: Prepared,
+        cancel: CancellationToken,
+        _output: mpsc::Sender<String>,
+    ) -> Result<ToolResult> {
+        self.execute(action, cancel).await
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -149,8 +173,13 @@ pub struct Event {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+// Inline the optional outcome to keep the public event API compatible for
+// both clients, including builds with a smaller serde_json::Value layout.
+#[allow(clippy::large_enum_variant)]
 pub enum EventData {
     TurnStarted {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        contract: Option<TaskContract>,
         prompt: String,
         mode: Mode,
     },
@@ -158,6 +187,8 @@ pub enum EventData {
         model: String,
     },
     ModelFinished {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stats: Option<Value>,
         prompt_tokens: usize,
         completion_tokens: usize,
         elapsed_ms: u64,
@@ -185,6 +216,8 @@ pub enum EventData {
         text: String,
     },
     UserInput {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        contract: Option<TaskContract>,
         text: String,
     },
     ToolStarted {
@@ -203,6 +236,8 @@ pub enum EventData {
         text: String,
     },
     TurnEnded {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outcome: Option<TaskOutcome>,
         status: Status,
         message: String,
     },
@@ -222,6 +257,11 @@ pub trait SessionLease: Send + Sync {}
 pub trait SessionStore: Send + Sync {
     fn acquire(&self, session: &str, workspace: &std::path::Path) -> Result<Box<dyn SessionLease>>;
     fn history(&self, session: &str, after: u64) -> Result<Vec<Event>>;
+    fn recent(&self, session: &str, limit: usize) -> Result<Vec<Event>> {
+        let mut events = self.history(session, 0)?;
+        events.drain(..events.len().saturating_sub(limit));
+        Ok(events)
+    }
     /// Atomically assign a sequence, durably commit, then return the exact event.
     fn append(&self, session: &str, turn: &str, data: EventData) -> Result<Event>;
 }
@@ -259,6 +299,8 @@ impl Control {
 }
 
 pub struct AgentHandle {
+    pub deltas: mpsc::Receiver<String>,
+    pub terminal: mpsc::Receiver<String>,
     pub session_id: String,
     pub turn_id: String,
     pub events: mpsc::Receiver<Event>,

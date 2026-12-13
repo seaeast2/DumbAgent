@@ -4,6 +4,10 @@ use anyhow::{Context, Result, ensure};
 use reqwest::{Client, Url};
 use scraper::{ElementRef, Html, Selector};
 use serde_json::{Value, json};
+#[cfg(feature = "pdf-text")]
+mod pdf;
+#[cfg(all(test, feature = "pdf-text"))]
+mod pdf_cases;
 use std::{
     collections::HashSet,
     net::{IpAddr, SocketAddr},
@@ -185,7 +189,7 @@ fn validate(url: &Url) -> Result<()> {
     Ok(())
 }
 
-fn page_url(raw: &str) -> Result<Url> {
+pub(crate) fn page_url(raw: &str) -> Result<Url> {
     ensure!(
         raw.len() <= 2048 && !sensitive(raw),
         "긴 주소 또는 민감한 값이 포함된 요청"
@@ -195,11 +199,43 @@ fn page_url(raw: &str) -> Result<Url> {
     Ok(url)
 }
 
+pub const LOCAL_SEARXNG_ENDPOINT: &str = "http://127.0.0.1:18080/search";
+
 pub(crate) fn destination(cfg: &Config, search: bool, text: &str) -> Result<Url> {
     ensure!(cfg.web, "웹 사용이 꺼져 있습니다");
     if !search {
         return page_url(text);
     }
+    let project = cfg
+        .workspace
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let query = text.to_lowercase();
+    ensure!(
+        (project.len() < 4 || !query.contains(&project))
+            && !query.contains(['@', '\0'])
+            && !query.contains("%40")
+            && !query
+                .split_whitespace()
+                .any(|word| word.starts_with('/') || word.starts_with("~/"))
+            && ![
+                "traceback (most recent",
+                "error[e",
+                "stack trace",
+                "exception at ",
+                "panic at ",
+                "user@",
+                "/users/",
+                "/home/",
+                "@gmail.",
+                "@outlook."
+            ]
+            .iter()
+            .any(|part| query.contains(part)),
+        "프로젝트명·오류 로그·계정 정보가 포함된 검색어입니다"
+    );
     ensure!(
         !text.trim().is_empty()
             && text.len() <= 512
@@ -208,17 +244,39 @@ pub(crate) fn destination(cfg: &Config, search: bool, text: &str) -> Result<Url>
             && !text.contains("```"),
         "개인 경로·코드·인증 정보가 없는 짧은 검색어가 필요합니다"
     );
-    let mut url = page_url(
-        cfg.search_endpoint
-            .as_deref()
-            .context("설정에 SearXNG 검색 주소를 지정하세요")?,
-    )?;
+    let endpoint = cfg
+        .search_endpoint
+        .as_deref()
+        .context("설정에 SearXNG 검색 주소를 지정하세요")?;
+    let local = endpoint == LOCAL_SEARXNG_ENDPOINT;
+    let mut url = if local {
+        Url::parse(LOCAL_SEARXNG_ENDPOINT)?
+    } else {
+        page_url(endpoint)?
+    };
     ensure!(url.query().is_none(), "검색 주소에 쿼리를 넣지 마세요");
     url.query_pairs_mut()
         .append_pair("q", text)
         .append_pair("format", "json");
-    validate(&url)?;
+    if !local {
+        validate(&url)?;
+    }
     Ok(url)
+}
+
+/// The URL alone normalizes some spellings. Bind both the exact user input
+/// and the canonical outbound target to a single project and retention policy.
+pub(crate) fn reviewed_destination(cfg: &Config, search: bool, text: &str) -> Result<(Url, Value)> {
+    let url = destination(cfg, search, text)?;
+    let proof = json!({"search":search,"input":text,"destination":url.as_str(),
+        "workspace":cfg.workspace,"cache_days":if search{0}else{cfg.web_cache_days}});
+    Ok((url, proof))
+}
+
+fn is_local_search(url: &Url) -> bool {
+    url.as_str()
+        .split_once('?')
+        .is_some_and(|(endpoint, _)| endpoint == LOCAL_SEARXNG_ENDPOINT && url.fragment().is_none())
 }
 
 fn hidden(el: ElementRef<'_>) -> bool {
@@ -321,7 +379,7 @@ fn summarize(body: &str) -> Result<Value> {
                     .filter(|c| !c.is_control()).take(limit).collect::<String>();
                 Some(json!({"url":u.as_str(),"title":bounded("title",256),"preview":bounded("content",800)}))
             })
-            .take(8)
+            .take(5)
             .collect(),
     ))
 }
@@ -357,7 +415,10 @@ fn document(
         summarize(body)?
     } else if matches!(kind.as_str(), "text/html" | "application/xhtml+xml") {
         let text = extract(body);
-        ensure!(!text.is_empty(), "읽을 수 있는 본문이 없습니다");
+        ensure!(
+            !text.is_empty(),
+            "정적 본문이 없습니다. 동적 페이지의 내용은 확인하지 못했습니다."
+        );
         json!(text)
     } else {
         ensure!(
@@ -368,18 +429,99 @@ fn document(
                 ),
             "문서 형식이 아닙니다"
         );
+        if is_json {
+            serde_json::from_str::<Value>(body).context("유효한 JSON 원문이 아닙니다")?;
+        }
         json!(body.chars().take(MAX_CHARS).collect::<String>())
     };
     Ok(
         json!({"source":url.as_str(),"retrieved_at":retrieved_at.to_rfc3339(),
-        "source_type":if search{"search_preview"}else{"original"},"content":content})
+        "source_type":if search{"search_preview"}else{"original"},
+        "truncated":search || body.chars().count()>MAX_CHARS,
+        "sha256":format!("{:x}",<sha2::Sha256 as sha2::Digest>::digest(body.as_bytes())),
+        "content":content})
         .to_string(),
     )
 }
 
-pub(crate) async fn fetch(url: Url, search: bool) -> Result<String> {
-    validate(&url)?;
-    let host = host(&url)?.to_owned();
+fn decode_document(
+    url: &Url,
+    search: bool,
+    mime: &str,
+    buf: &[u8],
+    received: chrono::DateTime<chrono::Utc>,
+) -> Result<String> {
+    ensure!(buf.len() <= MAX_BODY, "문서 용량 한도 초과");
+    if mime
+        .split(';')
+        .next()
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/pdf"))
+    {
+        ensure!(!search, "검색 서버의 PDF 응답은 처리하지 않습니다");
+        #[cfg(not(feature = "pdf-text"))]
+        anyhow::bail!("PDF 추출 기능이 꺼져 있어 원문을 확인하지 못했습니다.");
+        #[cfg(feature = "pdf-text")]
+        {
+            let content = pdf::extract(buf).context(
+                "지원하지 않는 PDF 형식 또는 손상된 문서입니다. 원문은 미확인 상태입니다.",
+            )?;
+            return Ok(
+                json!({"source":url.as_str(),"retrieved_at":received.to_rfc3339(),
+                "source_type":"original","media_type":"application/pdf","page":1,
+                "extraction":"static ASCII text operators only, visibility not verified",
+                "truncated":false,
+                "sha256":format!("{:x}",<sha2::Sha256 as sha2::Digest>::digest(buf)),
+                "content":content})
+                .to_string(),
+            );
+        }
+    }
+    document(url, search, mime, std::str::from_utf8(buf)?, received)
+}
+
+#[cfg(test)]
+pub(crate) mod transport;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Operation {
+    Search,
+    Diagnose,
+    Original,
+}
+
+pub(crate) async fn fetch(
+    sources: &crate::research::Sources,
+    url: Url,
+    operation: Operation,
+) -> Result<String> {
+    let search = !matches!(operation, Operation::Original);
+    if !search {
+        validate(&url)?;
+        sources.check_fetch_limit(true)?;
+    }
+    let client = if search && is_local_search(&url) {
+        client_builder().build()?
+    } else {
+        public_client(&url).await?
+    };
+    fetch_with(client, url, operation).await
+}
+
+fn client_builder() -> reqwest::ClientBuilder {
+    Client::builder()
+        .no_proxy()
+        .retry(reqwest::retry::never())
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(20))
+        .user_agent("DumbAgent/0.1")
+}
+
+pub(crate) async fn public_client(url: &Url) -> Result<Client> {
+    validate(url)?;
+    let host = host(url)?.to_owned();
+    #[cfg(test)]
+    let ips = transport::resolve(&host)?;
+    #[cfg(not(test))]
     let ips = tokio::time::timeout(
         Duration::from_secs(5),
         tokio::net::lookup_host((host.as_str(), 443)),
@@ -387,13 +529,19 @@ pub(crate) async fn fetch(url: Url, search: bool) -> Result<String> {
     .await??
     .collect::<Vec<_>>();
     validate_addresses(&ips)?;
-    let client = Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(20))
-        .resolve_to_addrs(&host, &ips)
-        .user_agent("DumbAgent/0.1")
-        .build()?;
+    let client = client_builder().resolve_to_addrs(&host, &ips).build()?;
+    Ok(client)
+}
+async fn fetch_with(client: Client, url: Url, operation: Operation) -> Result<String> {
+    let search = !matches!(operation, Operation::Original);
+    #[cfg(all(not(test), feature = "web-audit"))]
+    {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr().lock(), "DUMBAGENT_WEB_GET {operation:?}");
+    }
+    #[cfg(test)]
+    let mut response = transport::send(client.get(url.clone()).build()?)?;
+    #[cfg(not(test))]
     let mut response = client
         .get(url.clone())
         .send()
@@ -426,10 +574,8 @@ pub(crate) async fn fetch(url: Url, search: bool) -> Result<String> {
         buf.extend_from_slice(&chunk);
     }
     let received = chrono::Utc::now();
-    tokio::task::spawn_blocking(move || {
-        document(&url, search, &mime, std::str::from_utf8(&buf)?, received)
-    })
-    .await?
+    tokio::task::spawn_blocking(move || decode_document(&url, search, &mime, &buf, received))
+        .await?
 }
 
 #[cfg(test)]
@@ -441,6 +587,111 @@ mod tests {
             search_endpoint: Some("https://search.example.org/search".into()),
             ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    async fn query_endpoint_and_cache_policy_changes_are_blocked_before_dns() -> Result<()> {
+        use crate::{Runtime, extensions::Tools};
+        use agent_core::{ToolCall, ToolExecutor};
+        use tokio_util::sync::CancellationToken;
+        transport::reset();
+        let tmp = tempfile::tempdir()?;
+        let workspace = tmp.path().join("private-project");
+        std::fs::create_dir(&workspace)?;
+        let new = |web: bool, endpoint: Option<&str>, days: u16| -> Result<Tools> {
+            Ok(Tools(Runtime::open(Config {
+                workspace: workspace.clone(),
+                data_dir: tmp.path().join("state"),
+                web,
+                search_endpoint: endpoint.map(str::to_owned),
+                web_cache_days: days,
+                ..Default::default()
+            })?))
+        };
+        let endpoint = Some("https://search.example.org/query");
+        let online = new(true, endpoint, 2)?;
+        let offline = new(false, endpoint, 2)?;
+        let direct_only = new(true, None, 2)?;
+        let search = ToolCall {
+            name: "web_search".into(),
+            args: json!({"query":"public reference"}),
+        };
+        let page = ToolCall {
+            name: "fetch_url".into(),
+            args: json!({"url":"https://example.org/docs"}),
+        };
+        assert!(!offline.specs().iter().any(|s| matches!(
+            s.name.as_str(),
+            "web_search" | "web_search_diagnose" | "fetch_url"
+        )));
+        assert!(direct_only.prepare(&search).await.is_err());
+        assert!(direct_only.prepare(&page).await.is_ok());
+        let ready = online.prepare(&search).await?;
+        assert!(
+            ready.preview.contains("public reference")
+                && ready.preview.contains("search.example.org")
+        );
+        let mut changed_query = ready.clone();
+        changed_query.call.args = json!({"query":"other public reference"});
+        assert!(
+            online
+                .execute(changed_query, CancellationToken::new())
+                .await
+                .is_err()
+        );
+        assert!(
+            offline
+                .execute(ready.clone(), CancellationToken::new())
+                .await
+                .is_err()
+        );
+        assert!(
+            new(true, Some("https://different.example.org/"), 2)?
+                .execute(ready.clone(), CancellationToken::new())
+                .await
+                .is_err()
+        );
+        let fetched = online.prepare(&page).await?;
+        assert!(fetched.preview.contains("2일"));
+        assert!(
+            new(true, endpoint, 5)?
+                .execute(fetched.clone(), CancellationToken::new())
+                .await
+                .is_err()
+        );
+        let mut changed_page = fetched.clone();
+        changed_page.call.args = json!({"url":"https://example.org/other"});
+        assert!(
+            online
+                .execute(changed_page, CancellationToken::new())
+                .await
+                .is_err()
+        );
+        let stop = CancellationToken::new();
+        stop.cancel();
+        assert!(online.execute(fetched, stop).await.is_err());
+        for private in [
+            "private-project",
+            "name@organization.example",
+            "D:/work/code",
+            "password=bad",
+        ] {
+            assert!(
+                online
+                    .prepare(&ToolCall {
+                        name: "web_search".into(),
+                        args: json!({"query":private})
+                    })
+                    .await
+                    .is_err()
+            );
+        }
+        transport::assert_counts(0, 0);
+        transport::respond("application/json", r#"{"results":[]}"#);
+        let allowed = online.execute(ready, CancellationToken::new()).await?;
+        assert!(allowed.success);
+        transport::assert_counts(1, 1);
+        Ok(())
     }
 
     #[test]
@@ -507,6 +758,9 @@ mod tests {
             "passWORD=demo",
             "api%5Fkey%3Ddemo",
             "client-secret=demo",
+            "kim@company.example",
+            "kim%40company.example",
+            "path /opt/private/log",
             "https://user:demo@docs.example.org",
             "fn example() {}",
             "   ",
@@ -603,10 +857,15 @@ mod tests {
     fn malformed_results_and_oversize_extracts_are_bounded() {
         let url = Url::parse("https://example.org").unwrap();
         let at = chrono::Utc::now();
+        assert!(decode_document(&url, false, "application/pdf", b"%PDF-1.4", at).is_err());
+        assert!(decode_document(&url, true, "application/pdf", b"%PDF-1.4", at).is_err());
+        assert!(decode_document(&url, false, "text/plain", &vec![b'a'; MAX_BODY + 1], at).is_err());
         for (search, mime, body) in [
             (true, "application/json", "{}"),
             (true, "text/html", "<p>not a search response</p>"),
             (false, "application/jsonp", "callback()"),
+            (false, "application/json", "{\"unfinished\":"),
+            (false, "application/pdf", "%PDF-1.4"),
             (false, "text/html", "<script>script only</script>"),
             (false, "image/png", "PNG"),
         ] {
@@ -621,7 +880,7 @@ mod tests {
             .map(|n| json!({"url":format!("https://example.org/{n}"),"content":large}))
             .collect();
         let result = summarize(&json!({"results":hits}).to_string()).unwrap();
-        assert_eq!(result.as_array().unwrap().len(), 8);
+        assert_eq!(result.as_array().unwrap().len(), 5);
         assert_eq!(result[0]["preview"].as_str().unwrap().chars().count(), 800);
     }
 }
