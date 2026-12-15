@@ -90,7 +90,12 @@ impl ToolExecutor for Fake {
     async fn execute(&self, p: Prepared, _: CancellationToken) -> Result<ToolResult> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if p.call.name == "search_text" && self.fail_search.swap(false, Ordering::SeqCst) {
-            anyhow::bail!("index build failed at parser.rs:213")
+            let location = match p.call.args["query"].as_str() {
+                Some("parse_config") => "parser.rs:213",
+                Some("load_table") => "table.rs:127",
+                _ => anyhow::bail!("unexpected query"),
+            };
+            anyhow::bail!("index build failed at {location}")
         }
         if p.call.name == "desktop_element" {
             return Ok(ToolResult::ok("private-selection-8927"));
@@ -228,6 +233,25 @@ async fn steering_invalidates_approval_and_forbids_process() -> Result<()> {
 }
 
 #[tokio::test]
+async fn literal_chat_keeps_original_prompt_and_real_model_answer() -> Result<()> {
+    let (_dir, agent, model) = setup()?;
+    let prompt = "산들바람이라고만 답하세요.";
+    model.push("다른 답", "stop");
+    let events = collect(agent.start(None, prompt.into(), Mode::Chat)?).await;
+    assert_eq!(status(&events), Status::Success);
+    assert!(matches!(&events[0].data,EventData::TurnStarted{prompt:p,..} if p == prompt));
+    let requests = model.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].user, "산들바람");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(&e.data,EventData::AnswerReady{text} if text == "다른 답"))
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn reopened_chat_distinguishes_user_facts_from_model_guesses() -> Result<()> {
     let (dir, mut a, f) = setup()?;
     let fact = "이벤트 이름은 SpringFest이고, 시작 시각은 19시입니다.";
@@ -287,13 +311,23 @@ async fn hundred_turns_keep_test_policy_and_reject_cross_session_leaks() -> Resu
         if retry {
             model.overflow.store(true, Ordering::SeqCst);
         }
+        // Distinct markers prevent stale evidence from satisfying both retries.
+        let (goal, failure) = if n < 97 {
+            (
+                "현재 목표는 parseConfig 오류 분석",
+                "index build failed at parser.rs:213",
+            )
+        } else {
+            (
+                "현재 목표는 loadTable 오류 분석",
+                "index build failed at table.rs:127",
+            )
+        };
         let task = match n {
             0 => "테스트 파일은 변경하지 마".into(),
-            48 | 97 => r#"/tool search_text {"query":"parse_config"}"#.into(),
-            49 | 98 => format!(
-                "{} 현재 목표는 parseConfig 오류 분석",
-                "한글コード fn a() {} ".repeat(80)
-            ),
+            48 => r#"/tool search_text {"query":"parse_config"}"#.into(),
+            97 => r#"/tool search_text {"query":"load_table"}"#.into(),
+            49 | 98 => format!("{} {goal}", "한글コード fn a() {} ".repeat(80)),
             50 | 99 => "지금 목표와 아직 해결하지 못한 실패를 알려줘".into(),
             _ => format!("{n} 코드와 한국어 {}", "fn f() {} ".repeat(80)),
         };
@@ -325,8 +359,8 @@ async fn hundred_turns_keep_test_policy_and_reject_cross_session_leaks() -> Resu
             assert!(pair[1].user.len() < pair[0].user.len());
             for request in pair {
                 assert!(request.system.contains("테스트 파일 변경 금지"));
-                assert!(request.user.contains("현재 목표는 parseConfig 오류 분석"));
-                assert!(request.user.contains("index build failed at parser.rs:213"));
+                assert!(request.user.contains(goal));
+                assert!(request.user.contains(failure));
                 assert!(request.user.ends_with(&task));
                 assert_eq!(request.session_id, session);
             }

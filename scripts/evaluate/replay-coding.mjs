@@ -12,7 +12,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   attemptFile, auditSnapshot, auditTurn, digest, evaluatorHash, fixtures, runs,
-  secondFixture, thirdFixture, fifthFixture, sixthFixture, eighthFixture, ninthFixture, tenthFixture, eleventhFixture, twelfthFixture, thirteenthFixture, fourteenthFixture,
+  secondFixture, thirdFixture, fifthFixture, sixthFixture, eighthFixture, ninthFixture, tenthFixture, eleventhFixture, twelfthFixture, thirteenthFixture, fourteenthFixture, fifteenthFixture, sixteenthFixture,
 } from './audit-coding.mjs';
 
 const model = 'qwen35-small';
@@ -58,6 +58,12 @@ const archive = new Map([
   ['fourteenth', {source:'run-OdbbXS', file:'holdout14.mjs', fixture:fourteenthFixture, timeout:600, snapshot:true,
     receipt:'d99430cc8926fcd49ce0b677d2be52eea42b5a53dcd69b802cded2c9697c81da',
     evidence:'c865ec8ef9380e309ea3b2aa7eb116ebd253705bf5ff7c0dfbd199ce901f169a'}],
+  ['fifteenth', {source:'run-duN784', file:'holdout15.mjs', fixture:fifteenthFixture, timeout:600, snapshot:true,
+    receipt:'a3deed91028e95b35d9dfab5f25144b8f551a9ca5d0d38e3c950a8802555d365',
+    evidence:'e87e915255819c7b622d204294c13347703f747ac476150bf493c3120a82173d'}],
+  ['sixteenth', {source:'run-Ui3uNa', file:'holdout16.mjs', fixture:sixteenthFixture, timeout:600, snapshot:true,
+    receipt:'404f4a5a64a87670dfbfdefec163dc5c2e5de7168b140529016dd6fc07aa12f9',
+    evidence:'fa930f008310cff44757f849c534631e7bf7b11510fc471b935d40c4c9d4a594'}],
 ]);
 const archiveNames = [...archive.keys()].join('|');
 const ids = Array.from({length:10}, (_, i) => 'U' + String(i+1).padStart(2,'0') + '-main');

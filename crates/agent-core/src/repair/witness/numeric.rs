@@ -11,15 +11,18 @@ fn number(value: &Value) -> Option<f64> {
 
 enum Expr {
     Input,
+    Field(String),
     Literal(Value),
     Finite,
     Integer,
     Compare {
-        boundary: f64,
+        left: Box<Self>,
+        right: Box<Self>,
         greater: bool,
         inclusive: bool,
         offset: usize,
     },
+    Equal(Box<Self>, Box<Self>),
     Not(Box<Self>),
     And(Box<Self>, Box<Self>),
     Or(Box<Self>, Box<Self>),
@@ -36,22 +39,26 @@ impl Expr {
                 input.clone()
             }
             Self::Input => return None,
+            Self::Field(name) => input.get(name)?.clone(),
             Self::Literal(v) => v.clone(),
             Self::Finite => Value::Bool(input.as_f64().is_some_and(f64::is_finite)),
             Self::Integer => Value::Bool(input.as_f64().is_some_and(|x| x.fract() == 0.0)),
             Self::Compare {
-                boundary,
+                left,
+                right,
                 greater,
                 inclusive,
                 offset,
             } => {
-                let x = input.as_f64()?;
-                Value::Bool(if x == *boundary {
+                let x = number(&eval(left)?)?;
+                let y = number(&eval(right)?)?;
+                Value::Bool(if x == y {
                     *inclusive ^ (edit == Some(*offset))
                 } else {
-                    (x > *boundary) == *greater
+                    (x > y) == *greater
                 })
             }
+            Self::Equal(a, b) => Value::Bool(number(&eval(a)?)? == number(&eval(b)?)?),
             Self::Not(e) => Value::Bool(!eval(e)?.as_bool()?),
             Self::And(a, b) => Value::Bool(eval(a)?.as_bool()? && eval(b)?.as_bool()?),
             Self::Or(a, b) => Value::Bool(eval(a)?.as_bool()? || eval(b)?.as_bool()?),
@@ -64,7 +71,7 @@ struct Parser<'a> {
     param: &'a str,
     rest: &'a str,
     len: usize,
-    failed: f64,
+    examples: &'a [Example<'a>],
     edits: Vec<usize>,
 }
 
@@ -97,12 +104,29 @@ impl Parser<'_> {
         }
         let end = self
             .rest
-            .find([' ', '\t', '(', ')', '<', '>', '&', '|', '?', ':'])
+            .find([' ', '\t', '(', ')', '<', '>', '&', '|', '?', ':', '=', '!'])
             .unwrap_or(self.rest.len());
         let token = &self.rest[..end];
         self.eat(token);
         if token == self.param {
             return Some(Expr::Input);
+        }
+        if let Some(key) = token
+            .strip_prefix(self.param)
+            .and_then(|s| s.strip_prefix('.'))
+        {
+            // Accept only direct own numeric properties on every observed
+            // record. Check even operands skipped by a short-circuit guard.
+            if self.examples.len() < 2
+                || !super::identifier(key)
+                || !self
+                    .examples
+                    .iter()
+                    .all(|ex| ex.input.get(key).and_then(number).is_some())
+            {
+                return None;
+            }
+            return Some(Expr::Field(key.to_owned()));
         }
         if !matches!(token, "true" | "false" | "null")
             && !token.starts_with(|c: char| c == '-' || c.is_ascii_digit())
@@ -131,21 +155,39 @@ impl Parser<'_> {
         }
         let left = self.atom(depth)?;
         let offset = self.len - self.rest.len() + 1;
-        let Some(op) = ["<=", ">=", "<", ">"].into_iter().find(|op| self.eat(op)) else {
+        let Some(op) = ["<=", ">=", "<", ">", "===", "!=="]
+            .into_iter()
+            .find(|op| self.eat(op))
+        else {
             return Some(left);
         };
-        let (literal, reversed) = match (left, self.atom(depth)?) {
-            (Expr::Input, Expr::Literal(n)) => (n, false),
-            (Expr::Literal(n), Expr::Input) => (n, true),
+        let right = self.atom(depth)?;
+        let input = &self.examples.first()?.input;
+        match (&left, &right) {
+            (Expr::Field(a), Expr::Field(b)) if a != b => {}
+            (Expr::Input | Expr::Field(_), Expr::Literal(_))
+            | (Expr::Literal(_), Expr::Input | Expr::Field(_)) => {}
             _ => return None,
-        };
-        let boundary = literal.as_f64()?;
-        if boundary == self.failed {
+        }
+        let x = number(&left.eval(input, None)?)?;
+        let y = number(&right.eval(input, None)?)?;
+        let (left, right) = (Box::new(left), Box::new(right));
+        if matches!(op, "===" | "!==") {
+            // Equality is a guard, never a candidate for changing inclusion.
+            let equal = Expr::Equal(left, right);
+            return Some(if op == "!==" {
+                Expr::Not(Box::new(equal))
+            } else {
+                equal
+            });
+        }
+        if x == y {
             self.edits.push(offset);
         }
         Some(Expr::Compare {
-            boundary,
-            greater: op.starts_with('>') ^ reversed,
+            left,
+            right,
+            greater: op.starts_with('>'),
             inclusive: op.ends_with('='),
             offset,
         })
@@ -207,7 +249,7 @@ pub(super) fn infer(
         param,
         rest: body.trim_start_matches([' ', '\t']),
         len: body.len(),
-        failed: number(&fail.input)?,
+        examples,
         edits: vec![],
     };
     let expr = parser.expression(16)?;
@@ -287,6 +329,64 @@ mod tests {
             infer("x", body, &cases[..3], &json!(false)).unwrap().1,
             "typeof x === 'number' && !(x < 4 || x >= 9) && Number.isInteger(x)"
         );
+    }
+
+    #[test]
+    fn compares_numeric_fields_without_editing_independent_guards() {
+        let cases = [
+            example(json!({"low":7, "high":7, "errors":0}), json!(false)),
+            example(json!({"low":1, "high":8, "errors":0}), json!(true)),
+            example(json!({"low":2, "high":8, "errors":1}), json!(false)),
+        ];
+        for (body, expected) in [
+            (
+                "r.low<=r.high && r.errors===0",
+                "r.low<r.high && r.errors===0",
+            ),
+            (
+                "1 !== r.errors && r.high >= r.low",
+                "1 !== r.errors && r.high > r.low",
+            ),
+        ] {
+            assert_eq!(infer("r", body, &cases, &json!(true)).unwrap().1, expected);
+        }
+        let limit = [
+            example(json!({"count":3}), json!(true)),
+            example(json!({"count":5}), json!(true)),
+        ];
+        assert_eq!(
+            infer("r", "3 < r.count", &limit, &json!(false)).unwrap().1,
+            "3 <= r.count"
+        );
+    }
+
+    #[test]
+    fn rejects_incomplete_or_ambiguous_record_comparisons() {
+        let fail = || example(json!({"a":4,"b":4}), json!(false));
+        let cases = [fail(), example(json!({"a":2,"b":4}), json!(true))];
+        for expr in [
+            "r.a<=r.b && r.a<=4",
+            "r.a<=r.b && r.a==2",
+            "r.a<=r.b || r.other===0",
+            "r.a<=r.b || r.constructor===1",
+            "r.a<=r.b || r.b.value===1",
+            "r.a<=r.b || r['b']===0",
+            "r.a<=other.b",
+            "r.a<=r.a",
+            "r.a<=r.b || call()",
+        ] {
+            assert!(infer("r", expr, &cases, &json!(true)).is_none(), "{expr}");
+        }
+        for invalid in [
+            json!(null),
+            json!("2"),
+            json!({}),
+            json!(9007199254740992u64),
+        ] {
+            let examples = [fail(), example(json!({"a":invalid,"b":4}), json!(true))];
+            assert!(infer("r", "r.a<=r.b", &examples, &json!(true)).is_none());
+        }
+        assert!(infer("r", "r.a<=r.b", &[fail()], &json!(true)).is_none());
     }
 
     #[test]

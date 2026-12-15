@@ -85,9 +85,11 @@ function Test-GuestChat([Diagnostics.Process]$Server, [string]$OwnerSession) {
     $guest = New-ChatClient -Guest -Parameters @('chat','--endpoint',$url)
     $errors = $guest.StandardError.ReadToEndAsync()
     try {
-        $guest.StandardInput.WriteLine('한글별이라고만 답하세요.')
+        $prompt = '한글별이라고만 답하세요.'
+        $guest.StandardInput.WriteLine($prompt)
         $session = $null
         $answer = $null
+        $metrics = $null
         $seq = 0
         foreach ($kind in 'turn_started','model_started','model_finished','answer_ready','turn_ended') {
             $event = Read-ChatLine $guest $TimeoutSeconds | ConvertFrom-Json -Depth 32
@@ -98,7 +100,9 @@ function Test-GuestChat([Diagnostics.Process]$Server, [string]$OwnerSession) {
                 throw 'Unexpected event from attached client'
             }
             switch ($kind) {
-                'turn_started' { if ($event.mode -cne 'chat') { throw 'Expected chat-only guest' } }
+                'turn_started' {
+                    if ($event.mode -cne 'chat' -or $event.prompt -cne $prompt) { throw 'Expected chat-only guest with unchanged prompt' }
+                }
                 'model_started' {
                     if ($event.model -cne $model.id) { throw 'Unexpected guest model' }
                     if (Get-Process -Name DumbRunner -ErrorAction SilentlyContinue | Where-Object { $_.Parent.Id -eq $guest.Id }) {
@@ -106,7 +110,8 @@ function Test-GuestChat([Diagnostics.Process]$Server, [string]$OwnerSession) {
                     }
                 }
                 'model_finished' {
-                    if ($event.finish_reason -cne 'stop' -or $event.completion_tokens -lt 1) { throw 'Missing guest inference' }
+                    if ($event.finish_reason -cne 'stop' -or $event.completion_tokens -lt 1 -or $event.prompt_tokens -lt 1) { throw 'Missing guest inference' }
+                    $metrics = $event
                 }
                 'answer_ready' { $answer = $event.text }
                 'turn_ended' {
@@ -119,6 +124,8 @@ function Test-GuestChat([Diagnostics.Process]$Server, [string]$OwnerSession) {
         if ((Get-ChatListener $Server) -cne $url) { throw 'Runner listener changed after guest exit' }
         $attachments.Add([pscustomobject]@{
             cli=$guest.Id; runner=$Server.Id; session=$session; events=$seq
+            prompt=$prompt; answer=$answer
+            promptTokens=$metrics.prompt_tokens; completionTokens=$metrics.completion_tokens
             exactAnswer=($answer.Trim() -ceq '한글별'); sameListenerReadyAfterExit=$true
         })
     } catch {

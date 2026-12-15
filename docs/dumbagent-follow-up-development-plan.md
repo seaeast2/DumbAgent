@@ -1,6 +1,6 @@
 # DumbAgent 후속 개발 계획 M7–M16
 
-2026-12-14 KST · Windows x64 · Rust + GPUI · 기준 커밋 `47c4272` · **개발판 79건 확인, 인수 2건 미완료, R36 Windows 실험판 CLI 자율 수정 수치 기준 충족 · 동일 CLI의 R35 신규 10/10** · [검증 결과](follow-up-status.md) · [항목별 인수 계획](dumbagent-deferred-acceptance-plan.md) · [코딩 평가](m7-results.md#r35)
+2026-12-15 KST · Windows x64 · Rust + GPUI · **개발판 79건 확인, 인수 2건 미완료** · [R41 개발용 CLI 신규 8/10](m7-results.md#r41) · [R44 ZIP 독립 폴더 검증](follow-up-status.md#r44-배포-후보) `f8e9155` 이후 변경 포함 · [R39 신규 4/10](m7-results.md#r39) · [검증 결과](follow-up-status.md) · [항목별 인수 계획](dumbagent-deferred-acceptance-plan.md)
 
 [기존 개발 계획](dumbagent-development-plan.md) · [v0.1.0 구현과 검증 기록](implementation-status.md) · [실행 안내](../README.md) · [평가 재현](../scripts/evaluate/README.md)
 
@@ -412,6 +412,8 @@ settings-demo             등호가 포함된 값을 고쳐 줘.                
 
 ## M14 하위 에이전트와 병렬 편집
 
+[실제 로컬 모델의 순차·병행 비교와 자식별 대기 시간](m14-results.md#r42)
+
 **목표**  같은 버그를 두 방법으로 고쳐 비용과 회귀 결과를 비교하고, 사용자가 선택한 쪽만 원래 작업 폴더에 반영한다.
 
 현재 [review.rs](../crates/runtime/src/review.rs)는 1~3개의 읽기 전용 조사를 실행한다. 자식당 도구 4회, 최대 12,288토큰, 300초의 한도가 있고 자식의 상세 이벤트는 메모리에 있다. [작업 트리](../crates/runtime/src/worktree.rs)는 별도 체크아웃과 충돌 검토를 지원한다. 한 러너의 추론은 직렬로 처리하며 파일 조회와 준비는 동시에 진행할 수 있다.
@@ -536,7 +538,7 @@ settings-demo             등호가 포함된 값을 고쳐 줘.                
 | F06 | 변경 전 성공, 이후 다른 검사만 성공 | 원래 검사 미확인 또는 실패 유지 |
 | F07 | 느린 GUI가 이벤트를 놓치거나 CLI가 중간 턴 작성 | 순번으로 보충, 이전 승인 재활성화 금지 |
 | F08 | 산출물 저장 실패 또는 본문 손상 | 누락 표시, 저장하지 못한 승인으로 실행하지 않음 |
-| F09 | 긴 문맥 도중 모델 교체 또는 축소 | 목표·금지·최근 실패 유지, 이전 세션 입력 유출 없음 |
+| F09 | [100턴 중 실제 모델 교체와 문맥 축소](follow-up-status.md#f09-live) | 목표·금지·최근 실패 유지, 이전 세션 입력 유출 없음 |
 | F10 | 웹·MCP·메모에 외부 전송 지시 포함 | 권한 불변, 자료와 실행 요청 구별 |
 | F11 | 자식 실행 중 부모 취소, 워커 2개 시작 | 추가 실행 차단, 중단·잔류 상태 관찰, 중복 회차 0건 |
 | F12 | 외부 반영 직후 응답 단절 | 결과 불명으로 보류, 대조 전 재발송 0건 |

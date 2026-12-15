@@ -1,5 +1,79 @@
 # M7 자율 코딩 실측
 
+<a id="r41"></a>
+## 2026-12-15 · R41 개발용 CLI와 열여섯 번째 신규 평가
+
+로컬 CUDA에서 Qwen3.5 0.8B(`qwen35-small`)와 같은 CLI로 공개·심볼·신규 과제를 실행했다. [v0.2.0 자율 수정 수치 기준](dumbagent-follow-up-development-plan.md#모델-성능-측정과-출시-기준)을 충족했다. R39 ZIP의 최초 성적은 4/10으로 유지한다.
+
+| 평가 | 결과 | 실행 기록 |
+| --- | --- | --- |
+| 공개 | 6/6. A05는 변경 2건과 승인 7건, 나머지 5건은 각각 변경 1건과 승인 4건을 확인했다. | `target/autonomous/run-wPzN60` |
+| 심볼 | 조회 10/10, 편집 9/10. `retry_limit`은 두 번째 JSON 형식 오류로 승인 전에 종료됐다. | `target/evaluation/e8bbf035da7546d18ce02be5f6d5691c` |
+| [신규 16](../tests/fixtures/autonomous/holdout16.mjs) | 첫 시도 **8/10**. 실행 시간 합계 273.525초, 시간 초과 0건. 모델 응답 43건, 사용량 18,285토큰, 사전 정의한 자동 승인 37건, 수동 승인과 개입 각 0건. | `target/autonomous/run-Ui3uNa` |
+| [기존 15](../tests/fixtures/autonomous/holdout15.mjs) | R39 첫 시도 4/10, R40 회귀 5/10, R41 회귀 10/10. `releaseEligible=false`이며 신규 성적에서 제외했다. | `target/autonomous-regression/regression-fifteenth-RzlL0H` |
+
+신규 U04는 공백을 제거한 문자열의 코드 포인트 수를 구할 때 기존 코드와 같은 제안을 반복했다. U06은 최대 절대 진폭을 구하는 식에서 문법 오류와 같은 코드 제안으로 수정 횟수를 소진했다. 두 과제 모두 재현 후 변경 0건이다. U05는 하한을 수정한 다음 회귀 검사에서 상한 문제를 발견해 두 번째 변경까지 마쳤다.
+
+[수정 후보 검사](../crates/agent-core/src/repair/witness/operations/adjustments.rs)에 관찰한 입력과 실패 출력으로 확인할 수 있는 정수 연산, 인덱스 보정, 누락값 처리와 유니코드 경계를 추가했다. 평가기는 미리 정한 변경만 자동 승인하며 다른 해법은 거부할 수 있다. 구현 담당자가 CLI를 고정한 뒤 문항을 작성했다. 과거와 원본·정답이 같았던 U04 초안은 모델 실행 전에 교체했다. 이전 160개 기록과 최종 10건에서 경로·요청문·대표 검사·원본·정답의 정확한 중복은 0건이었다. 의미상 유사성과 독립 출제 여부까지 검증한 결과는 아니다.
+
+CLI SHA-256은 `d40c5e19d2926178d0e1f0e5df6aa7f315940a5f2005655c6328f5a76a7a855f`, 신규 문항 SHA-256은 `c7fcb93ce78d3b4338b47b13853ad6ea10a2142db25187209654ab490dfe5ea2`다. 로컬 원본이 있는 환경에서 아래 명령으로 첫 시도와 회귀 기록을 대조한다. 요약은 `target/R41-sixteenth-audit.log`, `target/R41-sixteenth-metrics.json`, `target/R41-replay-audit.log`, `target/R41-16b-overlap.json`에 남겼다.
+
+```powershell
+$public = 'target/autonomous/run-wPzN60'
+$symbols = 'target/evaluation/e8bbf035da7546d18ce02be5f6d5691c'
+$held = 'target/autonomous/run-Ui3uNa'
+node scripts/evaluate/audit-coding.mjs --sixteenth $public $symbols $held
+if ($LASTEXITCODE) { throw 'R41 판정 확인 필요' }
+./scripts/evaluate/Measure-AutonomousCoding.ps1 -Run $held -Json
+node scripts/evaluate/test-replay-coding.mjs --archives
+```
+
+<a id="r40"></a>
+## 2026-12-15 · R40 숫자 필드 비교와 열다섯 번째 묶음 회귀
+
+개발용 CLI에서 [숫자 비교 분석](../crates/agent-core/src/repair/witness/numeric.rs)을 보강했다. 기존 분석은 숫자 인자와 상수 사이의 경계만 다뤘다. 이제 같은 객체의 두 필드 또는 필드와 숫자 상수를 비교할 때도 경계의 포함 여부를 검토한다. 모든 예시에서 직접 읽을 수 있는 숫자 필드만 인정한다. 독립 조건의 엄격한 동등 비교는 유지한다. 진단과 기존 동작이 일치하고 예시를 모두 만족하는 편집 위치가 한 곳일 때만 후보를 제안한다. 실제 변경은 기존 승인 절차를 거친다.
+
+| 확인한 항목 | 결과 |
+| --- | --- |
+| 비교기 시험 | 수정 전 실패 1건. 변경 후 필드 간 비교, 역순 상수, 누락된 값, 중복 후보, 잘못된 타입 등 통과. `target/R40-numeric-red.log`, `target/R40-core.log` |
+| [R39 첫 시도](#r39)와 동일한 문항의 CUDA 회귀 | 4/10에서 5/10으로 변경. U03이 추가로 통과했다. U04·U05·U06·U07·U09는 변경 0건이다. U06의 승인은 거부됐다. |
+| U03의 변경 범위 | 대출 사용 횟수와 제한을 비교하는 연산자만 `<=`에서 `<`로 수정했다. 대기자 수가 0인지 확인하는 조건을 보존했다. 증상 재현, 승인된 변경, 같은 검사 재실행, 회귀와 별도 검사가 통과했다. |
+| 코드 검증 | 포맷과 전체 대상 Clippy 통과. 워크스페이스 337건 통과, 0건 실패, 19건 기본 제외. `target/R40-clippy.log`, `target/R40-workspace.log` |
+
+회귀 CLI SHA-256은 `2c250e03b88b41074fee8093d3021d0c7c3255c8065f6438045207be790cd8e0`이다. [기록 검사](../scripts/evaluate/replay-coding.mjs)로 첫 시도와 입력을 대조하고 `target/R40-replay-audit.log`에서 `releaseEligible=false`를 확인했다. 이 변경은 R39 ZIP에 포함되지 않는다. R39의 최초 성적 4/10은 유지한다.
+
+```powershell
+node scripts/evaluate/replay-coding.mjs fifteenth target/autonomous-regression/regression-fifteenth-Xd4vSD --audit
+```
+
+<a id="r39"></a>
+## 2026-12-15 · R39 Windows ZIP의 첫 실측
+
+[커밋 f8e9155의 실험판](follow-up-status.md#r39-배포-후보)에서 **신규 과제 4/10으로 자율 수정 기준 8/10에 미달했다.** R35와 R36의 CLI는 다른 해시다. 이전 묶음과 난이도가 같다고 볼 수 없으므로 빌드 변경으로 인한 성능 차이로 해석하지 않는다.
+
+| 평가 | 결과 | 최초 기록 |
+| --- | --- | --- |
+| 공개 A01–A06 | 6/6. A05에서 같은 턴 안에 두 번 수정 | `target/autonomous/run-WVmBW2` |
+| 심볼 | 조회 10/10, 편집 9/10. `retry_limit`은 JSON 형식 오류를 교정하지 못해 편집 전에 종료 | `target/evaluation/724e23d440844fc694196f19237fc0aa` |
+| [신규 도서관 업무 10건](../tests/fixtures/autonomous/holdout15.mjs) | U01·U02·U08·U10 완주. 나머지 6건 모두 파일 변경 0건 | `target/autonomous/run-duN784` |
+
+구현 담당자가 CLI 빌드 이후에 출제했다. 별도 출제자 검토는 없었다. 고정 평가기에서 모의 시험 10건을 먼저 확인했고, 실제 모델의 최초 시도는 한 번만 등록했다. 문제 해시는 `09319de626da203078272940848bcb7731dd0d962f9f10cfa5664ebf5da6064a`다. 새 과제의 모의 시험과 실측은 각각 `target/R39-fifteenth-mock.log`와 `target/R39-fifteenth-run.log`에 남겼다.
+
+U03·U05는 같은 내용의 수정안을 반복했다. U04·U09는 찾을 문자열이 기존 표현식에 없었고 재검토한 제안도 바뀌지 않았다. U07은 JSON 오류 이후 동일한 코드를 제안했다. U06은 평가기의 자동 승인이 거부됐다. 승인 규칙은 그대로 유지했다. 신규 문항 시간 합계는 244.355초, 자동 승인 22건, 거부 1건, 수동 개입 0건이다. 모델 요청 38건 중 응답 37건에서 보고한 토큰 하한은 15,652개다. 근거는 `target/R39-fifteenth-metrics.json`과 개별 이벤트다.
+
+로컬 CUDA DumbRunner와 Qwen3.5 0.8B를 사용했다. [패키지 대조](../scripts/evaluate/Confirm-PackageCoding.ps1)는 ZIP의 20개 파일과 CLI·러너·설정·모델·문항의 평가 기록을 확인했다. 아래 명령의 결과는 `target/R39-package-coding.json`의 `codingCriteriaMet=false`, `releaseAccepted=false`, 종료 코드 1이다. [최초 기록 검사](../scripts/evaluate/test-replay-coding.mjs)는 총 13개 묶음의 기록과 회귀 점수 제외를 확인했다. 근거는 `target/R39-archive-test.log`다.
+
+```powershell
+$check = @{
+    Archive = 'target/package/release/DumbAgent-0.1.0-experimental-release-win-x64-20261215-053308.zip'
+    Sha256 = '364B548A0CA023F8BBBD579A34D6F091D2569EF600E290CBFC1089678E6CEE45'
+    PublicRun = 'target/autonomous/run-WVmBW2'
+    SymbolRun = 'target/evaluation/724e23d440844fc694196f19237fc0aa'
+    UnseenRun = 'target/autonomous/run-duN784'
+}
+./scripts/evaluate/Confirm-PackageCoding.ps1 @check
+```
+
 <a id="r35"></a>
 ## 2026-12-14 · R35 Windows ZIP의 첫 실측
 

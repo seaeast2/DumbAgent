@@ -5,6 +5,11 @@ use super::{super::syntax, Example};
 use serde_json::{Value, json};
 use tree_sitter::{Node, Tree};
 
+#[cfg(test)]
+mod adjustment_tests;
+mod adjustments;
+pub(super) use adjustments::{code_point, surrogate};
+
 #[derive(Clone, Copy)]
 struct Expr<'a> {
     code: &'a str,
@@ -212,31 +217,30 @@ impl<'a> Expr<'a> {
 
     // Only a direct property predicate; no destructuring, implicit coercion
     // of record fields, statements, or calls in the copied callback.
-    fn projection(self, allow_negation: bool) -> Option<(&'a str, bool)> {
+    fn predicate(self) -> Option<(&'a str, Self)> {
         let mut variable = self
             .child("parameter")
             .or_else(|| self.child("parameters"))?;
         if variable.node.kind() == "formal_parameters" && variable.node.named_child_count() == 1 {
             variable = variable.nth(0)?;
         }
-        let mut body = self.child("body")?;
+        (self.node.kind() == "arrow_function"
+            && self.node.child_count() == 3
+            && variable.node.kind() == "identifier"
+            && super::identifier(variable.text()))
+        .then_some((variable.text(), self.child("body")?))
+    }
+
+    fn projection(self, allow_negation: bool) -> Option<(&'a str, bool)> {
+        let (variable, mut body) = self.predicate()?;
         let negated = allow_negation
             && body.node.kind() == "unary_expression"
             && body.child("operator")?.text() == "!";
         if negated {
             body = body.child("argument")?;
         }
-        if self.node.kind() != "arrow_function"
-            || self.node.child_count() != 3
-            || variable.node.kind() != "identifier"
-            || body.node.kind() != "member_expression"
-            || body.node.child_count() != 3
-            || body.child("object")?.text() != variable.text()
-        {
-            return None;
-        }
-        let key = body.child("property")?.text();
-        super::selection::safe_key(key).then_some((key, negated))
+        let (receiver, key) = body.plain_member()?;
+        (receiver.text() == variable && body.node.child(1)?.kind() == ".").then_some((key, negated))
     }
 
     fn read(self, param: &str, input: &Value, depth: u8) -> Option<Value> {
@@ -300,8 +304,14 @@ impl<'a> Expr<'a> {
                 let (x, y) = (integer(&left)?, integer(&right)?);
                 match op {
                     "%" if y > 0 && !(x < 0 && x % y == 0) => Some(json!(x % y)),
-                    "+" => {
-                        let v = json!(x.checked_add(y)?);
+                    "+" | "-" | "*" => {
+                        let v = json!(match op {
+                            "+" => x.checked_add(y)?,
+                            "-" => x.checked_sub(y)?,
+                            // Do not approximate negative zero with an integer.
+                            "*" if (x == 0 && y < 0) || (x < 0 && y == 0) => return None,
+                            _ => x.checked_mul(y)?,
+                        });
                         integer(&v)?;
                         Some(v)
                     }
@@ -436,7 +446,11 @@ impl<'a> Expr<'a> {
                                             .map(|i| s[..i].encode_utf16().count())
                                     }
                                     Value::Array(items)
-                                        if !needle.is_object() && !needle.is_array() =>
+                                        if !needle.is_object()
+                                            && !needle.is_array()
+                                            && items.iter().chain([&needle]).all(|v| {
+                                                !v.is_number() || integer(v).is_some()
+                                            }) =>
                                     {
                                         if first {
                                             items.iter().position(|a| a == &needle)
@@ -492,14 +506,13 @@ impl<'a> Expr<'a> {
                                 }))
                             }
                             ("filter", 1) => {
-                                let (key, negated) = args.nth(0)?.projection(true)?;
+                                let predicate = args.nth(0)?.filter_condition()?;
                                 let Value::Array(items) = v else {
                                     return None;
                                 };
                                 let mut kept = Vec::new();
                                 for item in items {
-                                    let field = item.as_object()?.get(key).unwrap_or(&Value::Null);
-                                    if truthy(field)? != negated {
+                                    if predicate.matches(&item)? {
                                         kept.push(item);
                                     }
                                 }
@@ -612,9 +625,8 @@ fn edits(expr: Expr<'_>, changes: &mut Vec<String>, depth: u8) -> Option<()> {
         "binary_expression" => {
             let op = expr.child("operator")?;
             match op.text() {
-                "||" => replace(op, "??")?,
-                "??" => {
-                    replace(op, "||")?;
+                "||" | "??" => {
+                    replace(op, if op.text() == "||" { "??" } else { "||" })?;
                     let left = expr.child("left")?;
                     let right = expr.child("right")?;
                     if let Some((a, first)) = left.plain_member()
@@ -624,6 +636,11 @@ fn edits(expr: Expr<'_>, changes: &mut Vec<String>, depth: u8) -> Option<()> {
                         && first != second
                     {
                         replace(expr, &format!("{} ?? {}", right.text(), left.text()))?;
+                        if op.text() == "||" {
+                            // Require an example that distinguishes zero,
+                            // false or empty text before changing both rules.
+                            replace(expr, &format!("{} || {}", right.text(), left.text()))?;
+                        }
                     }
                 }
                 "%" => {
@@ -803,6 +820,11 @@ pub(in crate::repair) fn supported_callback(param: &str, body: &str) -> bool {
         _ => (root, false),
     };
     call.method().is_some_and(|(obj, name, args)| {
+        if !count && name.text() == "filter" {
+            return obj.text() == param
+                && args.node.child_count() == 3
+                && args.nth(0).and_then(Expr::filter_condition).is_some();
+        }
         let accept = if count {
             name.text() == "filter"
         } else {
@@ -892,6 +914,8 @@ pub(super) fn infer(
         }
     }
     edits(original, &mut changes, 16)?;
+    let adjustments = original.adjustments(param, examples);
+    changes.extend(adjustments.iter().map(|(code, _)| code.clone()));
     changes.sort();
     changes.dedup();
     let mut matches = changes.into_iter().filter(|source| fits(source));
@@ -902,7 +926,11 @@ pub(super) fn infer(
     // Describe the untested boundary as well as the observed result.
     let revised_tree = syntax::parse(&change)?;
     let revised = Expr::root(&change, &revised_tree)?;
-    let description = if let Some(args) = revised.sorted_copy(param) {
+    let description = if let Some((_, reason)) =
+        adjustments.iter().find(|(code, _)| code == &change)
+    {
+        *reason
+    } else if let Some(args) = revised.sorted_copy(param) {
         if args.nth(0)?.numeric_comparator()?.ascending {
             "Sort a copy in ascending numeric order. The input stays unchanged."
         } else {

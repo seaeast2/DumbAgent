@@ -1,8 +1,14 @@
 # DumbAgent
 
+[R44 Windows x64 실험판](docs/follow-up-status.md#r44-배포-후보)은 개발 PC의 독립 폴더에서 CLI와 숨은 GPUI 창, 데이터 이전·복구, CPU 대화와 읽기 전용 조사를 확인했습니다. 미커밋 변경을 포함한 서명 없는 빌드입니다. [새 PC 인수 절차](docs/dumbagent-deferred-acceptance-plan.md#m16-08)에서 해당 ZIP의 SHA-256을 확인할 수 있습니다.
+
 후속 개발판의 [구현 및 검증 현황](docs/follow-up-status.md)과 [심볼 탐색·다중 파일 편집·복구 안내](docs/m10-results.md)를 참고하세요. 정식 출시 조건은 [단계별 계획](docs/dumbagent-follow-up-development-plan.md)에 있습니다.
 
 현재 빌드는 **v0.1.0 실험판**입니다. ZIP에는 모델과 DumbRunner가 들어 있지 않습니다. CLI 대화에서 `/profile`로 등록된 모델 구성을 확인하고 `/profile edit`처럼 선택합니다. 진행 중인 승인은 취소되며 이전 결과와 다음 턴의 예산을 확인한 후 전환합니다. 데스크톱의 직접 셸은 사용자가 별도로 열어 한 줄씩 입력합니다.
+
+[R41 개발용 CLI](docs/m7-results.md#r41)는 로컬 Qwen3.5 0.8B로 공개 6/6, 심볼 조회 10/10, 편집 9/10, 신규 8/10을 기록했습니다. R39 ZIP에는 이 변경이 포함되지 않습니다.
+
+[R39 Windows 실험판](docs/follow-up-status.md#r39-배포-후보)은 완료 결과 저장에 실패한 예약을 세션 이력으로 복구합니다. 개발 PC의 독립 폴더에서 [원본과 백업 복원본](docs/windows-package.md#저장이-중단된-예약-복구)의 중복 실행이 없음을 확인했습니다. [R39의 신규 자율 코딩 평가](docs/m7-results.md#r39)는 4/10으로 기준 8/10에 미달했습니다.
 
 [R36 Windows 실험판](docs/follow-up-status.md#r36-배포-후보)에서 [중지와 창 종료 처리](docs/m9-results.md#stream-close)를 수정했습니다. CLI는 R35와 SHA-256이 같습니다. 해당 CLI와 로컬 Qwen3.5 0.8B로 공개 과제 6/6, 심볼 조회 10/10, 편집 9/10, 신규 과제 10/10을 기록했습니다. v0.2.0의 자율 수정 수치 기준을 충족했습니다. [평가 범위와 빌드별 결과](docs/m7-results.md#r35)
 

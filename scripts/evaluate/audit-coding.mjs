@@ -33,6 +33,8 @@ export const eleventhFixture = 'd4b9751faeed466a1d782b7efb058a349eddad7d8cd0077f
 export const twelfthFixture = '8787bf66a77aa0060b34e5114cf30f252f9189e4d6f3344e146861260b505de6';
 export const thirteenthFixture = '42b1cc2e26919f33487e85908ba96a3de78f90b949b855ae8b35194fed3f118d';
 export const fourteenthFixture = '93e7e770611215c949c797e3c90eba0dcae125901f2875a5488f219f25d4d32a';
+export const fifteenthFixture = '09319de626da203078272940848bcb7731dd0d962f9f10cfa5664ebf5da6064a';
+export const sixteenthFixture = 'c7fcb93ce78d3b4338b47b13853ad6ea10a2142db25187209654ab490dfe5ea2';
 export const editions = new Map([
   ['--third', {edition:3, fixture:thirdFixture}],
   ['--fourth', {edition:4, fixture:fourthFixture}],
@@ -46,6 +48,8 @@ export const editions = new Map([
   ['--twelfth', {edition:12, fixture:twelfthFixture}],
   ['--thirteenth', {edition:13, fixture:thirteenthFixture}],
   ['--fourteenth', {edition:14, fixture:fourteenthFixture}],
+  ['--fifteenth', {edition:15, fixture:fifteenthFixture}],
+  ['--sixteenth', {edition:16, fixture:sixteenthFixture}],
 ]);
 const heldFixtures = [firstFixture, secondFixture, ...Array.from(editions.values(), entry => entry.fixture)];
 export function fixtureName(edition) {

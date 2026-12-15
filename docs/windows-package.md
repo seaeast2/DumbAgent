@@ -44,6 +44,17 @@ $runnerRoot = Read-Host 'CPU 빌드와 configs 폴더가 있는 DumbRunner 루�
 
 개발 PC에서 PowerShell 7.2 이상으로 실행한다. 두 번째 CLI가 한 턴을 마치고 종료된 후에도 같은 러너의 포트와 준비 상태가 유지돼야 한다. 결과의 `attachments`에 이 관측값을 기록한다. 첫 CLI와 재개한 CLI는 자기 자식만 회수한다. 각 답변의 문구 일치는 별도 값인 `exactAnswer`에서 확인한다.
 
+<a id="literal-chat"></a>
+### R44 짧은 문구 응답
+
+기존 CPU 러너의 Qwen3.5 0.8B에서 R43 보조 CLI에 ‘한글별이라고만 답하세요.’를 입력하면 ‘한국어’가 나왔다. 동일한 첫 채팅 시스템 지시와 입력을 같은 서버에 직접 전송해도 ‘한국어’가 나왔다. 두 경우 모두 입력 68토큰, 출력 3토큰이었다. 연결한 서버의 유지 여부와 문구 일치는 독립적으로 검사한다.
+
+[대화 입력 구성](../crates/agent-core/src/prompt.rs)은 첫 채팅에서 한 표현만 답해 달라는 짧은 한국어 요청을 인식하면 인용된 문자열을 모델의 사용자 메시지로 전달하고, 시스템 메시지에 그대로 반복하라는 지시를 넣는다. 이전 대화·프로젝트 지침·추가 지시·도구 결과·교정 문맥이 있거나 도구 사용 모드이면 기존 방식을 유지한다. [이력 회귀 시험](../crates/store/tests/turns.rs)은 사용자의 원문과 실제 답변이 각각 보존되는지 확인한다. 모델이 다른 답을 하면 그 답을 그대로 표시한다.
+
+인용한 말의 끝이 ‘이’이면 조사 ‘이라고’와 구별하기 어려울 수 있다. 예를 들어 종이를 뜻하면 `‘종이’라고만 답하세요.`처럼 따옴표로 범위를 표시한다.
+
+R44 개발용 CLI에서 같은 보조 요청의 답은 ‘한글별’이었다. 입력 44토큰, 출력 4토큰이었다. 주 대화는 세 턴 모두 합성 파일명이 정확히 일치했고 재시작 후 이벤트 15개가 보존됐다. 보조 CLI 종료 직후 같은 서버의 응답과 주 CLI 종료 후 자식 러너 두 개의 회수를 확인했다. 개발 CLI SHA-256은 `c4892e62d11c3b9e6a98a65a04c7e81d8494822a060e2f100099b52f879a5b1b`다. 개발 PC 기록은 `target/R44-guest-diagnostic.json`, `target/R44-direct-comparison.jsonl`, `target/R44-local-chat.log`다. [시험 스크립트](../scripts/test-local-chat.ps1)의 `-CheckAttach`는 합성 입력·답변·토큰 수와 종료 후 서버 유지 여부를 기록한다.
+
 ## 이전 전에 백업하기
 
 앱과 CLI, 예약 워커를 모두 종료한다. 복사본에는 세션, 메모, 개인 자료와 실행 설정이 평문으로 들어갈 수 있다. 사용자 본인만 접근할 수 있는 로컬 저장 위치를 지정한다. 백업은 외부로 공유하지 않는다. 프로젝트 파일, Git 작업 트리, 외부 연결 프로그램과 운영체제 자격 증명은 별도로 보관한다.
@@ -78,6 +89,29 @@ $env:DUMBAGENT_HOME = $restored
 구버전 CLI로 한글 경로의 새 시험 폴더에 설정, 이벤트 5개와 예약 1건을 만들었다. 새 CLI로 백업을 생성하고 별도 폴더에 복원해 이력 조회, 세션 분기, 예약과 실행 로그 조회, 원장 이전 후 중복 방지를 확인했다. 같은 백업을 다른 폴더에 다시 복원한 뒤 구버전 CLI로 조회와 분기를 반복했다. 원본 설정·세션·예약 파일의 해시가 유지됐다.
 
 소스 배포본의 `scripts/test-upgrade-windows.ps1`에서 `-LegacyDirectory`에 신뢰하는 구버전 폴더, `-ManifestSha256`에 그 버전의 검증된 SHA-256 목록 파일 해시, `-Cli`와 `-CliSha256`에 새 실행 파일과 해시를 지정하면 시험을 반복할 수 있다. 손상된 DB와 공유 산출물은 런타임 단위 시험에서 확인했다. 디스크 부족은 남은 공간보다 큰 요청으로, 이전 도중 중단은 끝까지 기록되지 않은 폴더로 재현했다. 전원 차단과 실제 디스크 포화는 시험하지 않았다.
+
+### 저장이 중단된 예약 복구
+
+개발 PC에서 R36과 새 ZIP을 서로 다른 폴더에 푼다. 소스 저장소 루트에서 PowerShell 7.2 이상과 `node:sqlite`를 지원하는 Node로 실행한다. 새 PC에 Node를 설치할 필요는 없다.
+
+```powershell
+$previous = Read-Host 'R36 dumbagent.exe 경로'
+$current = Read-Host '새 ZIP의 dumbagent.exe 경로'
+$expected = Read-Host '빌드 담당자가 확인한 새 CLI의 SHA-256'
+if ((Get-FileHash -LiteralPath $previous).Hash -ne '4BFC37107EADA03B15FA9F461CD70BE153B3BFFE9A93A2F9625DC8E5AD493D44' -or
+    (Get-FileHash -LiteralPath $current).Hash -ne $expected) { throw 'CLI 해시 불일치' }
+$test = '.\scripts\evaluate\test-schedule-recovery.mjs'
+$upgrade = node $test $current $previous
+if ($LASTEXITCODE) { throw '이전 원장 복구 실패' }
+$fresh = node $test $current
+if ($LASTEXITCODE) { throw '신규 원장 복구 실패' }
+if (($upgrade | ConvertFrom-Json).hadRecoveryTable -ne $false -or
+    ($fresh | ConvertFrom-Json).hadRecoveryTable -ne $true) { throw '원장 버전 확인 필요' }
+$upgrade
+$fresh
+```
+
+시험은 매번 `target/schedule-tests`에 빈 프로젝트와 새 홈을 만든다. 파일 목록을 한 번 조회하고 완료 결과 저장과 첫 복구 저장을 차례로 실패시킨다. 워커 종료 후 오류 주입을 해제하고 미결 원장을 백업한다. 복원본부터 실행한 뒤 원본을 실행한다. 두 곳 모두 기존 세션의 이력이 그대로이고 완료 로그 1건, 다음 회차 대기, 미결 연결 0건이어야 한다. 복원본을 처리하는 동안 원본 데이터베이스 해시가 유지되고 모든 실행 후 백업 데이터베이스 해시가 유지돼야 한다. 이 시험의 예약에는 외부 요청이 없다.
 
 ## 초안과 모의 영수증 이전
 

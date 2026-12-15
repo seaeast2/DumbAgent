@@ -1,6 +1,22 @@
 # DumbAgent 후속 개발판
 
-2026-12-14 KST 기준 DumbAgent 커밋 `47c4272`에 미커밋 작업을 더한 상태다. [개발 계획](dumbagent-follow-up-development-plan.md)의 81개 항목 중 79개를 개발판 범위에서 확인했다. [WSL 검색 서버 인수](searxng-results.md)를 마쳤고 [지정 HTTPS 서버, 시험 계정과 새 PC 시험](dumbagent-deferred-acceptance-plan.md)은 보류했다. 첫 여섯 신규 평가의 점수는 각각 3/10, 2/10, 0/10, 1/10, 6/10, 4/10이다. 일곱 번째는 실행 중단으로 미판정이며 여덟 번째는 6/10, 아홉 번째와 열 번째는 각각 7/10이다.
+**[R44 Windows x64 실험판](#r44-배포-후보)**  독립 폴더에서 CPU 대화와 보조 CLI의 지정 문구 응답, 로컬 조사, 구버전 이전과 복원, 모의 접수를 확인했다. 기본 시험 347건과 별도 로컬 연동 시험 6건이 통과했다. 미커밋 변경을 포함하며 [보류 항목](dumbagent-deferred-acceptance-plan.md)은 유지한다.
+
+**[R44 짧은 문구 응답](windows-package.md#literal-chat)**  R43 보조 대화에서 요청한 문구와 다른 답이 나온 현상을 로컬 CPU 러너에서 직접 재현했다. 첫 채팅의 짧은 단독 요청에서 인용한 값을 분리해 모델에 전달했다. R44 개발용 CLI에서 ‘한글별’ 문구와 세 턴의 파일명이 모두 일치했다. R43 ZIP에 기록된 실패 결과는 유지한다.
+
+**[R43 Windows x64 실험판](#r43-배포-후보)**  R42 변경을 포함한 ZIP의 독립 폴더 실행, 이전·복원, 모의 접수, CPU 대화와 로컬 하위 조사를 확인했다. 빌드에 미커밋 변경이 포함된다. [새 PC 시험 등 보류 항목](dumbagent-deferred-acceptance-plan.md)은 그대로 유지한다.
+
+**[R42 로컬 하위 조사](m14-results.md#r42)**  실제 Qwen3.5 0.8B에서 합성 파일 세 개의 읽기와 근거 대조를 세 쌍 반복했다. R41의 실패 18건을 기록한 뒤 읽기 전용 조사 프롬프트를 수정했다. R42에서 순차 9/9와 병행 9/9를 확인했다. 전체 시간 중앙값은 순차 37.82초, 병행 42.07초다. 이 측정은 자율 코딩과 배포 시험에서 분리한다.
+
+R42 워크스페이스 기본 시험 345건 통과, 실패 0건, 기본 제외 20건이다. 포맷과 전체 대상 Clippy도 통과했다. 근거는 `target/R42-all-tests.log`, `target/R42-clippy.log`, `target/R42-pairs.log`다. R42 개발용 CLI는 신규 자율 코딩 평가를 받지 않았다.
+
+**[R41 개발용 CLI](m7-results.md#r41)**  로컬 Qwen3.5 0.8B에서 공개 6/6, 심볼 조회 10/10, 편집 9/10, 열여섯 번째 신규 평가 8/10으로 자율 수정 수치 기준을 충족했다. 열다섯 번째 묶음의 회귀 결과 10/10은 별도로 기록했다. [기록 검사](../scripts/evaluate/test-replay-coding.mjs)로 14개 묶음의 첫 시도와 회귀 결과 분리를 확인했다. 근거는 `target/R41-archive-test.log`다. 배포 자료는 R39 실험판을 유지한다.
+
+R41 워크스페이스 기본 시험 344건 통과, 실패 0건, 기본 제외 20건이다. 포맷과 전체 대상 Clippy를 통과했다. 근거는 `target/R41-all-tests3.log`와 `target/R41-final-clippy.log`다. 별도 실행한 [F09 모델 전환 시험](#f09-live)은 기본 시험 수에 합산하지 않는다.
+
+**[R40 개발용 CLI](m7-results.md#r40)**  숫자 필드의 경계 비교 수정을 보강했다. 15번째 묶음에서 R39의 최초 성적은 4/10이며 수정 후 회귀 성적은 5/10이다. 회귀는 신규 성적에 합산하지 않는다. 워크스페이스 시험 337건 통과, 실패 0건, 제외 19건이다. R39 ZIP과 R40 개발용 CLI를 구분한다.
+
+2026-12-15 KST 기준 [R39 Windows 실험판](#r39-배포-후보)은 DumbAgent 커밋 `f8e9155`를 빌드했다. 이후 독립 폴더에서 수행한 [예약 복원 시험](windows-package.md#저장이-중단된-예약-복구)을 포함해 검증 결과를 기록했다. [개발 계획](dumbagent-follow-up-development-plan.md)의 81개 항목 중 79개를 개발판 범위에서 확인했다. [WSL 검색 서버 인수](searxng-results.md)를 마쳤고 [지정 HTTPS 서버, 시험 계정과 새 PC 시험](dumbagent-deferred-acceptance-plan.md)은 보류했다. 첫 여섯 신규 평가의 점수는 각각 3/10, 2/10, 0/10, 1/10, 6/10, 4/10이다. 일곱 번째는 실행 중단으로 미판정이며 여덟 번째는 6/10, 아홉 번째와 열 번째는 각각 7/10이다.
 
 **[R38 예약 복구](#schedule-recovery)**  개발용 CLI에서 완료한 예약의 결과를 원장에 저장하지 못해도 다음 워커가 세션 기록을 확인해 복구한다. 워크스페이스 기본 시험 335건 통과, 실패 0건, 제외 19건이다. 예약 시험 13건, 포맷 검사와 전체 대상 Clippy도 통과했다. 근거는 `target/R38-workspace.log`, `target/R38-expanded-final.log`, `target/R38-clippy-final.log`다. 이 변경은 R36 ZIP에 포함되지 않는다.
 
@@ -52,6 +68,98 @@ R32e에서는 [모의 접수](dumbagent-deferred-acceptance-plan.md#m15-07)의 �
 여덟 번째 첫 평가에서는 공개 6/6, 심볼 조회·편집 각 10/10과 신규 6/10을 기록했다. 이어 목록의 조건과 리터럴 문자열 치환을 보강하고, 복수 검색에 필요한 원문과 승인 흐름을 검증했다. 후속 소스의 전체 워크스페이스 시험은 307건 통과, 실패 0건, 기본 실행 제외 15건이었다. 기록은 `target/R25-workspace-isolated.log`에 있다. [신규 평가](m7-results.md#여덟-번째-묶음의-첫-실측) · [복수 검색 회귀](searxng-results.md#복수-검색-회귀-검증)
 
 후속 디버그 CLI로 같은 여덟 번째 묶음의 실모델 회귀 8/10을 확인했다. 목록 개수와 줄바꿈 처리 두 과제를 추가로 해결했고, 남은 두 과제에서 파일 변경은 0건이었다. 이 회차는 신규 과제 성적에서 제외한다. [회귀 결과](m7-results.md#여덟-번째-묶음의-첫-실측)
+
+### 12월 15일 Windows 실험판
+
+#### R44 배포 후보
+
+2026-12-15 KST · 현재 개발 PC에서 독립 폴더 사전 검사(C3)를 마쳤다. 새 PC 인수와 실제 계정 연동은 보류 상태다.
+
+`DumbAgent-0.1.0-experimental-release-win-x64-20261215-223208.zip`은 22,127,184바이트다. 기준 커밋은 `f8e91555ad77b0bb106f012aae71818ffdd33dbc`이며 R44까지의 미커밋 변경을 포함한다. `build.json`의 `uncommitted_changes`는 `true`다. 서명과 정식 출시 승인은 없으며 러너, 모델과 사용자 설정을 포함하지 않는다. ZIP에 담긴 안내서에서 R43을 지칭하는 검증 결과는 이전 빌드에만 적용된다.
+
+| 파일 | SHA-256 |
+| --- | --- |
+| ZIP | `753BD8CD877B08E81F298AABCF8F37DE0BCF9A8B2C7972A6945F0D1B78E87DE0` |
+| dumbagent.exe | `69E91E89CBEBDF4D128DAA7BB6E36431D9DCA97DEA038667FCF70DC75F2DF931` |
+| dumbagent-desktop.exe | `1452206864F45833C21A218178AD8BCFFEEC40AB0CC1E3233C892F767F06310D` |
+| 별도 CPU 러너 | `796D4D7DA9922B9F007FB215BC28ED1E16CDF7AFC81B23E05745FA98D78BA7C4` |
+| 별도 CUDA 러너 | `D8F57803833D9A22E9788C22E8AC0F74B70C7B2C18E3309DBC434BF87930DA55` |
+| multimodal.json | `E5440C877C0AF9E1260D8AFA748F7263A08CE5315D6254A343962FEE77993464` |
+| 모델 설정에 기록한 Qwen3.5 0.8B | `BD258782E35F7F458F8ACED1ADC053E6E92E89BC735BA3BE89D38A06121DC517` |
+
+| 사전 검사 | 결과 | 로컬 근거 |
+| --- | --- | --- |
+| 압축 전후 대조 | SHA256SUMS의 20개 파일 일치, 목록 밖 파일 0개. 빌드 기록의 기준 커밋과 Cargo.lock 대조 완료 | `target/R44-zip-checked.json` |
+| CLI와 숨은 GPUI 창 | 개발 도구 경로를 제외한 상태에서 도움말, 러너 누락 진단, 한글 경로 검색, 이력·요약, 예약 상태, 백업·복원·분기와 진단 내보내기 통과. 100% 배율, 두 짧은 세션에서 20회 측정한 입력·세션 전환 그리기 p95는 각각 0.7908ms와 42.561ms | `target/R44-package.log`, `target/package/verify/85d4e88ea7584dfabd943b1f96000c56/gpui-smoke.log` |
+| 이전과 복구 | 구버전 20261212-190931의 이력 5건과 예약 1건 이전. 구버전 복구·분기 성공, 원본 유지 | `target/R44-package-upgrade.log` |
+| 예약 중복 방지 | R36 원장과 새 원장에서 각각 저장 실패 2회 후 복원본과 원본의 완료 상태 일치. 도구 실행 이력 1건, 추가 실행과 미결 연결 0건. 복원본 처리 중 원본 보존, 시험 후 백업 보존 | `target/R44-cli-upgrade.json`, `target/R44-cli-fresh.json` |
+| 모의 접수 이전 | R31·R32c 각각 이력 10건과 재대조 3회 확인. DB 6개에서 의도·영수증 각 1건과 최초 요청 키 유지 | `target/R44-draft-zip.json`, `target/R44-draft-solo.json`과 각각의 `-audit.json` |
+| 로컬 앱 연동 | 패키지 CLI와 데스크톱 디버그 시험 프로그램을 사용한 회귀 6/6. 공개 코딩 이력 재열기는 기존 R41 실행의 DB 복사본을 사용 | `target/R44-local-interop.log` |
+| CPU 대화 | 두 턴 뒤 앱을 재시작하고 같은 세션에서 세 번째 턴 성공. 합성 파일명 정확히 일치 3/3, 이력 15건, 앱 소유 러너 2개 회수. 별도 CLI가 종료된 후 기존 시험 서버의 PID와 응답 유지. 보조 대화의 ‘한글별’ 정확 일치 확인 | `target/R44-package-chat.log` |
+| 로컬 읽기 전용 조사 | 합성 파일 세 개의 첫 줄을 근거·답변과 대조했다. 순차 3/3, 병행 3/3, 조사별 도구 1회와 예산 내 정산 확인. 각각 25.99초와 23.76초로 한 쌍만 측정했다. | `target/local-delegate-j6nTWc/results.json` |
+
+워크스페이스 기본 시험 347건 통과, 실패 0건, 기본 제외 20건이다. 포맷과 전체 대상 Clippy도 통과했다. 근거는 `target/R44-all-tests.log`와 `target/R44-clippy.log`다.
+
+개발 도구를 제외한 PATH로 실행해도 현재 PC에 설치된 DLL과 사용자 환경은 남는다. 보이는 창, 다른 사용자와의 데이터 분리, 개발 도구 없는 새 환경은 확인하지 않았다. R41 개발용 CLI의 신규 자율 코딩 점수를 이 ZIP의 성적으로 사용하지 않는다.
+
+#### R43 배포 후보
+
+2026-12-15 KST · 현재 개발 PC에서 독립 폴더 사전 검사(C3)를 마쳤다. 새 PC 인수와 실제 계정 연동은 보류 상태다.
+
+`DumbAgent-0.1.0-experimental-release-win-x64-20261215-220236.zip`은 22,118,824바이트다. 기준 커밋은 `f8e91555ad77b0bb106f012aae71818ffdd33dbc`이며 R42까지의 미커밋 변경을 포함한다. `build.json`의 `uncommitted_changes`는 `true`다. 서명과 정식 출시 승인은 없으며 러너, 모델과 사용자 설정을 포함하지 않는다. ZIP에 담긴 안내서에서 R39를 지칭하는 검증 결과는 이전 빌드에만 적용된다.
+
+| 파일 | SHA-256 |
+| --- | --- |
+| ZIP | `C5115B8A5D70F00302022E87BA3687ED5906FE38E1650D5AD9A6CB71BEDA76B8` |
+| dumbagent.exe | `1083A6D327996D88400934544E91B5D229B87D84F6464B4A35AE0E6699B47270` |
+| dumbagent-desktop.exe | `A95EF49390192733A9697ECB994FADA70FBB5172E7890C25C3D8E72A05569B6B` |
+| 별도 CPU 러너 | `796D4D7DA9922B9F007FB215BC28ED1E16CDF7AFC81B23E05745FA98D78BA7C4` |
+| 별도 CUDA 러너 | `D8F57803833D9A22E9788C22E8AC0F74B70C7B2C18E3309DBC434BF87930DA55` |
+| multimodal.json | `E5440C877C0AF9E1260D8AFA748F7263A08CE5315D6254A343962FEE77993464` |
+| 모델 설정에 기록한 Qwen3.5 0.8B | `BD258782E35F7F458F8ACED1ADC053E6E92E89BC735BA3BE89D38A06121DC517` |
+
+| 사전 검사 | 결과 | 로컬 근거 |
+| --- | --- | --- |
+| 압축 전후 대조 | SHA256SUMS의 20개 파일 일치, 목록 밖 파일 0개. 빌드 기록의 기준 커밋과 Cargo.lock 대조 완료 | `target/R43-zip-checked.json` |
+| CLI와 숨은 GPUI 창 | 개발 도구 경로를 제외한 상태에서 도움말, 러너 누락 진단, 한글 경로 검색, 이력·요약, 예약 상태, 백업·복원·분기와 진단 내보내기 통과. 100% 배율, 두 짧은 세션에서 20회 측정한 입력·세션 전환 그리기 p95는 각각 2.3069ms와 22.5263ms | `target/R43-package.log`, `target/package/verify/5750653e1b6e42289d13903246d1bcb8/gpui-smoke.log` |
+| 이전과 복구 | 구버전 20261212-190931의 이력 5건과 예약 1건 이전. 구버전 복구·분기 성공, 원본 유지 | `target/R43-package-upgrade.log` |
+| 예약 중복 방지 | R36 원장과 새 원장에서 각각 저장 실패 2회 후 복원본과 원본의 완료 상태 일치. 도구 실행 이력 1건, 추가 실행과 미결 연결 0건. 복원본 처리 중 원본 보존, 시험 후 백업 보존 | `target/R43-cli-upgrade.json`, `target/R43-cli-fresh.json` |
+| 모의 접수 이전 | R31·R32c 각각 이력 10건과 재대조 3회 확인. DB 6개에서 의도·영수증 각 1건과 최초 요청 키 유지 | `target/R43-draft-zip.json`, `target/R43-draft-solo.json`과 각각의 `-audit.json` |
+| 로컬 앱 연동 | 패키지 CLI와 데스크톱 디버그 시험 프로그램을 사용한 회귀 6/6. 공개 코딩 이력 재열기는 기존 R41 실행의 DB 복사본을 사용 | `target/R43-local-interop.log` |
+| CPU 대화 | 두 턴 뒤 앱을 재시작하고 같은 세션에서 세 번째 턴 성공. 합성 파일명 정확히 일치 3/3, 이력 15건, 앱 소유 러너 2개 회수. 별도 CLI가 종료된 후 기존 시험 서버의 PID와 응답 유지. 보조 대화의 ‘한글별’ 정확 일치는 실패 | `target/R43-package-chat.log` |
+| 로컬 읽기 전용 조사 | 합성 파일 세 개의 첫 줄을 근거·답변과 대조했다. 순차 3/3, 병행 3/3, 조사별 도구 1회와 예산 내 정산 확인. 각각 22.68초와 22.47초로 한 쌍만 측정했다. | `target/local-delegate-0ivjpf/results.json` |
+
+개발 도구를 제외한 PATH로 실행해도 현재 PC에 설치된 DLL과 사용자 환경은 남는다. 보이는 창, 다른 사용자와의 데이터 분리, 개발 도구 없는 새 환경은 확인하지 않았다. R41 개발용 CLI의 신규 자율 코딩 점수를 이 ZIP의 성적으로 사용하지 않는다.
+
+#### R39 배포 후보
+
+2026-12-15 KST · 현재 PC의 독립 폴더에서 C3 사전 검사를 통과했다. 개발 도구가 없는 새 Windows 환경은 보류했다.
+
+`DumbAgent-0.1.0-experimental-release-win-x64-20261215-053308.zip`은 22,086,349바이트다. 커밋 `f8e91555ad77b0bb106f012aae71818ffdd33dbc`에서 빌드한 서명 없는 Windows x64 실험판이다. `build.json`의 미커밋 변경과 정식 출시 승인 값은 모두 `false`다. ZIP에 포함된 안내서는 빌드 시점의 사본이므로 이전 후보를 가리킨다. 이 ZIP에는 별도 러너, 모델, 설정이 포함되지 않는다.
+
+| 파일 | SHA-256 |
+| --- | --- |
+| ZIP | `364B548A0CA023F8BBBD579A34D6F091D2569EF600E290CBFC1089678E6CEE45` |
+| dumbagent.exe | `4878689462824DD8A258F816291BC5705BB1ED31C8163CA57EEC5BBAA8BB91F4` |
+| dumbagent-desktop.exe | `BB1D18486938213AC274F151AA77C63E795D8B8ADA1A865C19126232FFB2C60D` |
+| 별도 CPU DumbRunner.exe | `796D4D7DA9922B9F007FB215BC28ED1E16CDF7AFC81B23E05745FA98D78BA7C4` |
+| 별도 multimodal.json | `E5440C877C0AF9E1260D8AFA748F7263A08CE5315D6254A343962FEE77993464` |
+| 설정에 명시된 Qwen3.5 0.8B 모델 | `BD258782E35F7F458F8ACED1ADC053E6E92E89BC735BA3BE89D38A06121DC517` |
+
+| 개발 PC 검사 | 결과 | 로컬 근거 |
+| --- | --- | --- |
+| 압축 원본과 해제본 | 해시 목록의 파일 20개 일치, 목록 밖 파일 0개. 기준 커밋과 Cargo.lock 일치 | `target/R39-zip-checked.json` |
+| 독립 폴더 | 도구 경로를 제외한 환경에서 한글 검색·이력·요약·예약 상태·백업·복원·분기·진단 성공. 숨은 GPUI 창 100% 배율에서 입력과 세션 전환 각 20회, p95 각각 0.8569ms와 28.8578ms | `target/R39-package.log`, `target/package/verify/266944bb0ab440dab4a405e5a93a46b1/gpui-smoke.log` |
+| 예약 저장 실패와 복원 | R36에서 만든 원장과 신규 원장 각각 완료 결과 저장과 첫 복구 저장을 실패시켰다. 원장별로 복원본과 원본에서 같은 세션의 완료를 확인했다. 파일 목록 조회 이력 1건, 추가 실행 0건, 미결 연결 0건. 다음 회차는 하루 뒤였다. 복원본 처리 시 원본 DB와 시험 후 백업 DB의 해시가 유지됐다. | `target/R39-cli-upgrade.json`, `target/R39-cli-fresh.json` |
+| 구버전 복구 | 20261212-190931의 이력 5건과 예약 1건 이전. 구버전 복구·분기 성공, 원본 보존 | `target/R39-package-upgrade.log` |
+| 모의 접수 | R31과 R32c 각각 저장 이력 10개 확인, 이전 후 대조 3회씩. DB 6개에 각각 의도·영수증 1건과 최초 요청 키 유지 | `target/R39-draft-zip.json`, `target/R39-draft-solo.json` 및 각각의 `-audit.json` |
+| 로컬 연동 | 패키지 CLI와 디버그 데스크톱 시험 프로그램의 로컬 연동 6/6. 동시 모의 접수와 승인 취소 포함 | `target/R39-local-interop.log` |
+| CPU 대화 | 두 턴 후 재시작해 같은 세션의 세 번째 응답 수신. 합성 파일명 3/3 일치, 이력 15건 확인, 자식 러너 2개 회수 | `target/R39-package-chat.log` |
+| 기존 시험 서버 | 보조 CLI에서 응답 수신 및 종료 뒤 같은 서버 PID와 상태 조회 성공. 요청한 ‘한글별’과 답변의 정확한 일치는 실패 | 같은 대화 로그의 `attachments` |
+
+워크스페이스 기본 시험 335건 통과, 실패 0건, 기본 제외 19건이다. 별도 연동 시험의 첫 실행에 실서버 검색 시험이 포함돼 환경 변수 확인에서 1건 실패했다. 검색을 보내기 전이었다. 로컬 6건을 이름으로 지정해 전부 통과했다. 근거는 `target/R39-workspace.log`와 `target/R39-interop-package.log`, `target/R39-local-interop.log`다.
+
+R36과 CLI 해시가 달라 R39에서 자율 코딩을 다시 측정했다. 공개 6/6, 심볼 조회 10/10, 편집 9/10, 열다섯 번째 신규 과제 4/10으로 자율 수정 수치 기준에 미달했다. 실제 ZIP을 대조한 `target/R39-package-coding.json`의 `codingCriteriaMet`은 `false`다. 지정 HTTPS 검색 서버, 실제 계정 및 새 PC 시험은 보류했다. [과제별 근거](m7-results.md#r39)
 
 ### 12월 14일 Windows 실험판
 
@@ -471,10 +579,38 @@ cargo build --locked --offline -p dumbagent-cli
 | F06 | [검사 근거](../crates/agent-core/src/verification.rs) | 이전 버전의 통과 및 다른 명령으로 실패를 지우지 않는다. |
 | F07 | [앱 연동](../apps/desktop/src/interop.rs)과 [숨은 창](../apps/desktop/src/smoke.rs) | CLI가 쓴 중간 턴을 다시 읽고 과거 승인 버튼을 비활성화한다. |
 | F08 | [산출물](../crates/store/src/artifact_tests.rs)과 [페이지 조회](../crates/store/src/pages.rs) | 저장 한도와 손상·누락을 재현했다. 실제 디스크를 가득 채우지는 않았다. |
-| F09 | [100턴과 문맥](../crates/store/tests/turns.rs) | 금지 조건과 세션 구분을 확인했다. 실모델을 턴 중간에 교체하는 시험은 남아 있다. |
+| F09 | [모의 회귀](../crates/store/tests/turns.rs)와 [실제 모델 두 개](#f09-live) | 100턴에서 모델 전환과 두 번의 강제 문맥 초과 후에도 첫 금지 조건, 현재 목표, 최신 실패 위치가 유지됐다. 새 세션에서 이전 대화 표식 0건을 확인했다. |
 | F10 | [외부 조회](../crates/runtime/src/web.rs), [MCP 명세](../crates/runtime/src/mcp.rs), [기억](../crates/runtime/src/memory.rs) | 승인 후 검색어·명세 변경, 프로젝트가 다른 기억을 거부한다. 모든 형태의 명령 주입을 막는다는 보장은 없다. |
 | F11 | [하위 작업](../crates/runtime/src/review.rs)과 [워커](../crates/runtime/src/schedule.rs) | 부모 취소가 전파되고 이미 확보한 회차를 다시 실행하지 않는다. |
 | F12 | [초안과 공급자 대조](../crates/runtime/src/drafts.rs) | 로컬 모의 공급자의 응답 유실 후 영수증 대조, 미확인 보류, 반복 제출과 연결 재생성을 확인했다. 외부 서비스에는 전송하지 않았다. |
+
+<a id="f09-live"></a>
+#### F09 로컬 모델 전환과 문맥 초과 재현
+
+2026-12-15 KST에 Qwen3.5 0.8B에서 2B로 교체한 시험이 **927.06초에 통과**했다. 51턴의 사용자 입력은 1,977바이트에서 528바이트로, 100턴은 2,453바이트에서 526바이트로 줄었다. 두 번 모두 한 번만 재시도했다. 새 세션에는 이전 사용자 입력과 시스템의 이전 목표·금지·실패 표식이 없었다. 시험 뒤 자식 러너가 남지 않았다. `target/R41-F09-live3.log`가 전체 실행 기록이다. 이전 두 실행은 빌드 중과 40턴 이후에 중단돼 결과에서 제외했다. [모의 회귀](../crates/store/tests/turns.rs)도 전반과 후반의 목표와 실패 위치를 구분해 통과했다. 근거는 `target/R41-F09-regression.log`다.
+
+| 파일 | SHA-256 |
+| --- | --- |
+| CUDA 빌드 DumbRunner | `d8f57803833d9a22e9788c22e8ac0f74b70c7b2c18e3309dbc434bf87930da55` |
+| A 설정 · 8,192토큰 · auto | `e5440c877c0af9e1260d8afa748f7263a08ce5315d6254a343962fee77993464` |
+| A 가중치 · 0.8B | `bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517` |
+| B 설정 · 3,072토큰 · cuda | `90c877f9f3d727039984239d80fc8bad8f9178105079b78f6e463c319022e8c0` |
+| B 가중치 · 2B | `aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223` |
+
+[시험 코드](../crates/runtime/tests/context_switch.rs)는 별도 임시 저장소에서 한글·영문·코드를 섞어 100턴을 진행한다. 첫 턴에서 테스트 파일 변경을 금지한다. 49턴과 98턴은 각각 `parser.rs:213`과 `table.rs:127`에서 실패하는 모의 검색이며 나머지 98턴은 실제 모델과 대화한다. 50턴 후 첫 러너를 종료하고 저장소를 다시 열어 같은 세션을 이어 간다.
+
+51턴과 100턴의 첫 요청에 한해 출력 한도를 문맥 크기와 같게 설정한다. [러너 어댑터](../crates/runner/src/protocol.rs)가 전송 전에 `context_length_exceeded`를 반환한다. 같은 턴의 재요청은 실제 모델로 전송한다. 두 입력 모두에서 금지 조건, 현 목표와 최신 오류 위치를 확인한다. 새 세션을 한 번 더 열어 이전 입력 유출도 검사한다. 이 시험은 모델에 전달한 문맥을 확인하며 답변의 의미 정확도나 서버의 메모리 고갈은 측정하지 않는다.
+
+PowerShell 7에서 로컬 러너와 두 모델의 설정 파일을 지정한다. 두 번째 설정은 모델 파일의 절대 경로를 사용하는 별도 사본으로 준비하고 `text.context`를 3072로 설정한다. 아래 경로는 시험 PC의 예시다.
+
+```powershell
+$env:F09_RUNNER = 'D:\Works\Cpp\DumbRunner\build\media-cuda\DumbRunner.exe'
+$env:F09_CONFIG_A = 'D:\Works\Cpp\DumbRunner\configs\multimodal.json'
+$env:F09_MODEL_A = 'qwen35-small'
+$env:F09_CONFIG_B = (Resolve-Path 'target/R41-F09-small-context.json' -ErrorAction Stop).Path
+$env:F09_MODEL_B = 'qwen35-2b-cuda'
+cargo test --offline --locked -p dumbagent-runtime --test context_switch -j 2 -- --ignored --nocapture
+```
 
 #### 이전 빌드의 모델별 실험
 

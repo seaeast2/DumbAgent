@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attemptFile, digest, evaluatorHash, runs } from './audit-coding.mjs';
+import { attemptFile, digest, editions, evaluatorHash, runs } from './audit-coding.mjs';
 import { checkEvidence, checkLock, snapshotCli, verifySnapshot } from './replay-coding.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -12,9 +12,7 @@ const root = resolve(runs,'../autonomous-regression');
 const json = path => JSON.parse(readFileSync(path,'utf8'));
 const inputs = process.argv.slice(2);
 const archiveOnly = inputs.length === 1 && inputs[0] === '--archives';
-assert(archiveOnly || [2,3,4,5,6,7,8,9,10,11,12].includes(inputs.length),
-  'Usage: node scripts/evaluate/test-replay-coding.mjs --archives | MOCK_FIRST MOCK_SECOND [MOCK_THIRD [MOCK_FIFTH [MOCK_SIXTH [MOCK_EIGHTH [MOCK_NINTH [MOCK_TENTH [MOCK_ELEVENTH [MOCK_TWELFTH [MOCK_THIRTEENTH [MOCK_FOURTEENTH]]]]]]]]]]');
-const sets = [
+const archives = [
   ['first','run-o9pDgE','run-FH0sow','bf6cdb00823b43fdaee5df03175e3b9b'],
   ['second','run-PYFcxr','run-QLiKe7','08946cb661bc4bd3b240aede7f15d616'],
   ['third','run-xidlKi','run-mjhxqm','347370f35047467ca8c0265d02188118'],
@@ -27,7 +25,13 @@ const sets = [
   ['twelfth','run-YcJiDT','run-9Stt62','bdc0653e83a64ad1aef2cade28905d1d'],
   ['thirteenth','run-2wcoZ9','run-nEvku5','42bfba8354f648418f4ec7b9fcbefdff'],
   ['fourteenth','run-OdbbXS','run-aWTvh0','b8173cc525d8421497799dec245cb742'],
-].slice(0, archiveOnly ? undefined : inputs.length);
+  ['fifteenth','run-duN784','run-WVmBW2','724e23d440844fc694196f19237fc0aa'],
+  ['sixteenth','run-Ui3uNa','run-wPzN60','e8bbf035da7546d18ce02be5f6d5691c'],
+];
+assert(archiveOnly || (inputs.length >= 2 && inputs.length <= archives.length),
+  'Usage: node scripts/evaluate/test-replay-coding.mjs --archives | MOCK_FIRST MOCK_SECOND [more in order: ' +
+  archives.slice(2).map(([set]) => set).join(', ') + ']');
+const sets = archiveOnly ? archives : archives.slice(0, inputs.length);
 
 // Synthetic bytes only. A rebuild must not change the executable of a run.
 const sample = mkdtempSync(join(root,'snapshot-test-'));
@@ -124,11 +128,14 @@ for (const [i,[set,source,dev,symbols]] of sets.entries()) {
 
   // The official auditor rejects even an exact copy outside the locked path.
   const audit = [join(runs,dev),resolve(runs,'../evaluation',symbols),copy];
-  if (set === 'third') audit.unshift('--third');
-  if (['fifth','sixth','eighth','ninth','tenth','eleventh','twelfth','thirteenth','fourteenth'].includes(set)) {
+  const edition = editions.get('--'+set);
+  if (set !== 'first' && set !== 'second') {
+    assert(edition && edition.fixture === meta.fixture, 'Missing or mismatched edition in auditor');
+    audit.unshift('--'+set);
+  }
+  if (edition?.edition >= 4) {
     duplicate('verified-cli.exe');
     duplicate('cli-snapshot.json');
-    audit.unshift('--'+set);
   }
   reject('audit-coding.mjs',audit,/Foreign attempt directory/);
   writeFileSync(join(copy,'metadata.json'),JSON.stringify({...meta,group:'regression',releaseEligible:false}));

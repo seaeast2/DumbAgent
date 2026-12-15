@@ -76,8 +76,9 @@ fn atom(s: &str) -> Option<(Value, &str)> {
     Some((value, s[stream.byte_offset()..].trim_start()))
 }
 
-// One homogeneous list, or a flat record. Count *all* keys so a repeated
-// member lost by serde_json cannot become evidence for a replacement.
+// One homogeneous list, a flat record or a lookup pair (list + scalar).
+// Count all keys so a repeated member lost by serde_json cannot become
+// evidence for a replacement.
 fn literal_shape(value: &Value, raw: &str) -> bool {
     let values = match value {
         Value::Array(items) => {
@@ -100,7 +101,16 @@ fn literal_shape(value: &Value, raw: &str) -> bool {
                         !identifier(k)
                             || !raw.contains(&format!("\"{k}\""))
                             || item.is_object()
-                            || item.is_array()
+                            || item.as_array().is_some_and(|list| {
+                                !value.is_object()
+                                    || fields.len() != 2
+                                    || !fields
+                                        .values()
+                                        .any(|v| v.is_string() || v.is_number() || v.is_boolean())
+                                    || list.len() > 32
+                                    || (!list.is_empty() && !homogeneous(list))
+                                    || list.iter().any(|v| v.is_array() || v.is_object())
+                            })
                     })
                 {
                     return false;
@@ -451,11 +461,10 @@ fn decode_literal(s: &str) -> Option<String> {
     serde_json::from_str(&format!("\"{content}\"")).ok()
 }
 
-fn observations<'a>(facts: &'a str, tests: &'a str) -> Option<(Vec<Example<'a>>, Value)> {
+fn assertions<'a>(facts: &'a str, tests: &'a str) -> Option<Vec<Example<'a>>> {
     let fail = assertion(field(facts, "assertion: ")?)?;
-    let actual = tap_literal(field(facts, "actual: ")?)?;
     let expected = tap_literal(field(facts, "expected: ")?)?;
-    if expected != fail.output || actual == expected {
+    if expected != fail.output {
         return None;
     }
     let name = fail.name;
@@ -478,7 +487,13 @@ fn observations<'a>(facts: &'a str, tests: &'a str) -> Option<(Vec<Example<'a>>,
     if !matched {
         return None;
     }
-    Some((related, actual))
+    Some(related)
+}
+
+fn observations<'a>(facts: &'a str, tests: &'a str) -> Option<(Vec<Example<'a>>, Value)> {
+    let actual = tap_literal(field(facts, "actual: ")?)?;
+    let related = assertions(facts, tests)?;
+    (actual != related[0].output).then_some((related, actual))
 }
 
 // Present corroborated input/output examples in the repair request.
@@ -518,6 +533,11 @@ pub(super) fn infer(
     facts: &str,
     tests: &str,
 ) -> Option<(&'static str, String)> {
+    // A diagnostic may quote a lone UTF-16 unit. It cannot be decoded as
+    // a JSON string, so verify the exact unit separately, without replacing it.
+    if let Some(unit) = operations::surrogate(field(facts, "actual: ")?) {
+        return operations::code_point(param, body, &assertions(facts, tests)?, unit);
+    }
     let (related, actual) = observations(facts, tests)?;
     let fail = &related[0];
     if let Some(edit) = numeric::infer(param, body, &related, &actual)
