@@ -5,6 +5,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 runner="$root/target/release/runner/DumbRunner"
 config="$root/docs/qwen35-9b-q5.json"
+backend=auto
 model=q9
 cargo_bin=$(command -v cargo || printf '%s/.cargo/bin/cargo' /home/hlee221212)
 duration_seconds=86400
@@ -21,7 +22,13 @@ while (($#)); do
         --question-offset)
             [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "--question-offset requires a non-negative integer" >&2; exit 2; }
             initial_question_offset=$2; shift 2 ;;
-        *) echo "Usage: $0 [--duration-seconds N] [--context-tokens N] [--question-offset N]" >&2; exit 2 ;;
+        --runner)
+            [[ -n "${2:-}" ]] || { echo "--runner requires an executable path" >&2; exit 2; }
+            runner=$(realpath "$2"); shift 2 ;;
+        --backend)
+            case "${2:-}" in auto|cpu|cuda|hybrid) backend=$2 ;; *) echo "--backend must be auto, cpu, cuda, or hybrid" >&2; exit 2 ;; esac
+            shift 2 ;;
+        *) echo "Usage: $0 [--duration-seconds N] [--context-tokens N] [--question-offset N] [--runner PATH] [--backend auto|cpu|cuda|hybrid]" >&2; exit 2 ;;
     esac
 done
 [[ -x "$runner" && -f "$config" ]] || { echo "Local runner or config is missing" >&2; exit 2; }
@@ -71,17 +78,18 @@ started=$(date -u +%FT%TZ)
 deadline=$(( $(date +%s) + duration_seconds ))
 question_pool_size=$(wc -l < "$root/scripts/evaluate/soak-questions.tsv")
 config="$out/runner-config.json"
-python3 - "$root/docs/qwen35-9b-q5.json" "$config" "$context_tokens" <<'PY'
+python3 - "$root/docs/qwen35-9b-q5.json" "$config" "$context_tokens" "$backend" <<'PY'
 import json, pathlib, sys
-source, dest, context = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), int(sys.argv[3])
+source, dest, context, backend = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
 cfg = json.loads(source.read_text())
 cfg['text']['context'] = context
+cfg['text']['backend'] = backend
 model_path = pathlib.Path(cfg['text']['path'])
 cfg['text']['path'] = str((source.parent / model_path).resolve())
 dest.write_text(json.dumps(cfg, indent=2) + '\n')
 PY
-printf '{"started_at":"%s","duration_seconds":%s,"context_tokens":%s,"curated_question_pool_size":%s,"initial_question_offset":%s,"questions_per_iteration":10,"runner":"%s","config":"%s","model":"%s","branch":"%s"}\n' \
-    "$started" "$duration_seconds" "$context_tokens" "$question_pool_size" "$initial_question_offset" "$runner" "$config" "$model" "$branch" > "$out/manifest.json"
+printf '{"started_at":"%s","duration_seconds":%s,"context_tokens":%s,"backend":"%s","curated_question_pool_size":%s,"initial_question_offset":%s,"questions_per_iteration":10,"runner":"%s","config":"%s","model":"%s","branch":"%s"}\n' \
+    "$started" "$duration_seconds" "$context_tokens" "$backend" "$question_pool_size" "$initial_question_offset" "$runner" "$config" "$model" "$branch" > "$out/manifest.json"
 printf 'started_at\tfinished_at\texit_code\tlog\n' > "$out/index.tsv"
 printf 'timestamp\told_questions\tnew_questions\tstatus\tlog\n' > "$out/question-bank.tsv"
 
