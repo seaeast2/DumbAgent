@@ -70,6 +70,15 @@ fn run_desktop(
             .detach();
             let bounds = Bounds::centered(None, size(px(1220.), px(810.)), cx);
             let options = WindowOptions {
+                #[cfg(target_os = "linux")]
+                app_id: Some("dumbagent".into()),
+                #[cfg(target_os = "linux")]
+                icon: Some(
+                    image::load_from_memory(include_bytes!("../assets/dumbagent.png"))
+                        .expect("invalid embedded DumbAgent icon")
+                        .into_rgba8()
+                        .into(),
+                ),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(500.), px(530.))),
                 titlebar: Some(TitlebarOptions {
@@ -123,7 +132,13 @@ impl Pane {
     }
 }
 
+#[derive(Clone)]
 enum Pick {
+    Model {
+        path: Entity<Input>,
+        id: Entity<Input>,
+        hash: Entity<Input>,
+    },
     Photos,
     Workspace,
     Attachment,
@@ -171,6 +186,7 @@ struct Desktop {
     specs: Vec<ToolSpec>,
     pane: Pane,
     expanded: bool,
+    activity_overrides: std::collections::HashSet<String>,
     scroll: ScrollHandle,
     composer: Entity<Input>,
     submitted: Option<String>,
@@ -310,7 +326,8 @@ impl Desktop {
             page: history::TranscriptPage::default(),
             specs: vec![],
             pane: Pane::Closed,
-            expanded: true,
+            expanded: false,
+            activity_overrides: Default::default(),
             scroll: ScrollHandle::default(),
             composer,
             submitted: None,
@@ -646,6 +663,7 @@ impl Desktop {
             && self.active_turn.as_ref() == Some(&event.turn_id)
             && self.job.as_ref().is_some_and(|token| !token.is_cancelled());
         if owned {
+            let expanded = self.activity_expanded(&event.turn_id);
             match &event.data {
                 EventData::ModelStarted { model } => {
                     self.streaming = true;
@@ -670,7 +688,13 @@ impl Desktop {
                     self.status = "사용자 승인 대기 중".into();
                     self.pane = Pane::Event(event.seq);
                 }
-                EventData::ApprovalResolved { .. } => self.approval = None,
+                EventData::ApprovalResolved { .. } => {
+                    if let Some((_, seq)) = self.approval.take()
+                        && self.pane == Pane::Event(seq)
+                    {
+                        self.pane = Pane::Closed;
+                    }
+                }
                 EventData::QuestionAsked { question_id, .. } => {
                     self.pane = Pane::Closed;
                     self.sidebar_open = false;
@@ -682,7 +706,7 @@ impl Desktop {
                     if panels::process(&call.name) {
                         self.terminal.clear();
                         self.terminal_live = true;
-                        self.pane.process_started(follow);
+                        self.pane.process_started(follow && expanded);
                     }
                 }
                 EventData::ToolFinished { name, result, .. } => {
@@ -690,7 +714,7 @@ impl Desktop {
                         self.terminal_live = false;
                         self.terminal = result.output.clone();
                     }
-                    if self.pane != Pane::Terminal && follow {
+                    if self.pane != Pane::Terminal && follow && expanded {
                         self.pane = Pane::Event(event.seq);
                     }
                 }
@@ -749,7 +773,8 @@ impl Desktop {
         self.pane = Pane::Closed;
         self.attachment = None;
         self.mode = Mode::ReadOnly;
-        self.expanded = true;
+        self.expanded = false;
+        self.activity_overrides.clear();
     }
 
     fn draft(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -916,6 +941,9 @@ impl Desktop {
             return;
         }
         if let (Some((id, _)), Some(control)) = (self.approval.take(), &self.control) {
+            if self.pane == Pane::Event(seq) {
+                self.pane = Pane::Closed;
+            }
             control.approve(id, allow);
             self.status = "승인 결과 전달 중".into();
         }
@@ -1016,6 +1044,25 @@ impl Desktop {
                 let mut cfg = self.config.clone();
                 cfg.workspace = path;
                 self.open(cfg, None, true, cx);
+            }
+            Pick::Model {
+                path: field,
+                id,
+                hash,
+            } => {
+                if id.read(cx).text().trim().is_empty()
+                    && let Some(stem) = path.file_stem()
+                {
+                    id.update(cx, |input, cx| {
+                        input.set(&stem.to_string_lossy(), window, cx)
+                    });
+                }
+                if field.read(cx).text() != path.to_string_lossy() {
+                    hash.update(cx, |input, cx| input.set("", window, cx));
+                    field.update(cx, |input, cx| {
+                        input.set(&path.to_string_lossy(), window, cx)
+                    });
+                }
             }
             Pick::Field(field) => field.update(cx, |field, cx| {
                 field.set(&path.to_string_lossy(), window, cx)

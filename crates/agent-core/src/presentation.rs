@@ -41,6 +41,12 @@ pub struct Presentation {
     pub sources: Vec<SourceCard>,
 }
 
+pub(crate) enum WebSources {
+    Hidden,
+    Candidates,
+    WithCitations,
+}
+
 // Unrecognized or broken display metadata must never prevent text replay.
 pub(crate) fn decode<'de, D: serde::Deserializer<'de>>(
     d: D,
@@ -81,11 +87,15 @@ impl Presentation {
     pub(crate) fn build(
         display: &DisplayOptions,
         items: &[Value],
-        allow_web: bool,
+        web: WebSources,
     ) -> Option<Self> {
         let mut sources = vec![];
-        if allow_web {
-            let citations = verified_quotes(items);
+        if !matches!(web, WebSources::Hidden) {
+            let citations = if matches!(web, WebSources::WithCitations) {
+                verified_quotes(items)
+            } else {
+                vec![]
+            };
             let mut hits = vec![];
             for search in items
                 .iter()
@@ -192,8 +202,8 @@ mod tests {
             query,
             json!({"name":"research_report","ok":true,"result":"untrusted"}),
         ];
-        assert!(Presentation::build(&display, &items, false).is_none());
-        let p = Presentation::build(&display, &items, true).unwrap();
+        assert!(Presentation::build(&display, &items, WebSources::Hidden).is_none());
+        let p = Presentation::build(&display, &items, WebSources::Candidates).unwrap();
         assert_eq!(p.sources.len(), 1);
         assert!(!p.sources[0].verified);
         assert_eq!(

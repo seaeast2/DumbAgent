@@ -75,7 +75,12 @@ pub enum Request {
         session: Option<String>,
         save: bool,
     },
-    Configure(Box<Config>, Option<String>),
+    Configure {
+        config: Box<Config>,
+        session: Option<String>,
+        models: Option<serde_json::Value>,
+        test: bool,
+    },
     Earlier(String, u64),
     Detail(String, u64),
     Metadata(String, String, bool),
@@ -261,13 +266,32 @@ async fn process(
 ) -> Result<()> {
     let send = |update| events.send(update);
     let token = job.token;
-    let configure = matches!(&job.request, Request::Configure(..));
+    let mut staged = None;
+    let mut configure = false;
     let request = match job.request {
-        Request::Configure(config, session) => Request::Open {
-            config,
+        Request::Configure {
+            mut config,
             session,
-            save: true,
-        },
+            models,
+            test,
+        } => {
+            configure = test;
+            if let Some(models) = models {
+                let cancel = token.clone();
+                let path = tokio::task::spawn_blocking(move || {
+                    let dir = Config::path().with_file_name("runner");
+                    crate::settings::catalog::stage(models, &dir, &cancel)
+                })
+                .await??;
+                config.runner.config = path.to_path_buf();
+                staged = Some(path);
+            }
+            Request::Open {
+                config,
+                session,
+                save: true,
+            }
+        }
         other => other,
     };
     if let Request::Open {
@@ -295,6 +319,12 @@ async fn process(
         };
         let mut report = None;
         if configure {
+            // Avoid keeping two sets of weights in VRAM during a local probe.
+            if config.runner.endpoint.is_none()
+                && let Some(old) = active.as_mut()
+            {
+                old.release_models().await;
+            }
             let result = tokio::select! {
                 _ = token.cancelled() => Err(anyhow::anyhow!("연결 시험을 취소했습니다.")),
                 report = next.diagnose_with(Some(180),token.clone()) => report,
@@ -310,6 +340,10 @@ async fn process(
         if token.is_cancelled() {
             next.shutdown().await;
             return Ok(());
+        }
+        if let Some(path) = staged {
+            path.keep()
+                .context("모델 설정 파일을 저장하지 못했습니다.")?;
         }
         if save && let Err(err) = config.save() {
             next.shutdown().await;
@@ -449,7 +483,9 @@ async fn process(
             send(Update::Schedule(schedule(runtime.config.clone(), request)?)).await?;
             send(Update::Sessions(runtime.sessions()?)).await?;
         }
-        Request::Open { .. } | Request::Configure(..) | Request::PhotoTurn { .. } => unreachable!(),
+        Request::Open { .. } | Request::Configure { .. } | Request::PhotoTurn { .. } => {
+            unreachable!()
+        }
         Request::Earlier(id, before) => {
             let events = runtime.history_heads(&id, Some(before), PAGE)?;
             send(Update::Earlier(id, before, events)).await?;
@@ -819,7 +855,12 @@ mod tests {
         config.workspace = temp.path().join("candidate");
         fs::create_dir(&config.workspace)?;
         config.runner.endpoint = Some("invalid-address".to_owned());
-        bridge.send(Request::Configure(Box::new(config), None))?;
+        bridge.send(Request::Configure {
+            config: Box::new(config),
+            session: None,
+            models: None,
+            test: true,
+        })?;
         let mut failed = false;
         loop {
             match tokio::time::timeout(Duration::from_secs(10), updates.recv()).await? {

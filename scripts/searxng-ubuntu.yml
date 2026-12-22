@@ -1,6 +1,6 @@
 use_default_settings:
   engines:
-    keep_only: [google, duckduckgo, brave, bing]
+    keep_only: [google, duckduckgo, brave, bing, naver]
 server:
   bind_address: "127.0.0.1"
   port: 18080
@@ -13,3 +13,6 @@ outgoing:
 engines:
   - name: bing
     disabled: false
+  # DumbAgent includes Naver explicitly only for Korean queries.
+  - name: naver
+    disabled: true

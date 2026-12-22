@@ -115,10 +115,15 @@ try {
     if ($Offline) { $buildArgs += '--offline' }
     & cargo @buildArgs
     if ($LASTEXITCODE -ne 0) { throw 'Workspace build failed' }
+    $output = Join-Path $metadata.target_directory $Profile
+    $binaries = @('dumbagent.exe','dumbagent-desktop.exe')
+    foreach ($exe in $binaries) {
+        Assert-PackageArchitecture "$output/$exe"
+        $base = [IO.Path]::GetFileNameWithoutExtension($exe)
+        Copy-Item -LiteralPath "$output/$exe" -Destination "$output/$base-$version.exe" -Force
+        Write-Host "Built $output/$base-$version.exe"
+    }
     if ($BuildOnly) {
-        $output = Join-Path $metadata.target_directory $Profile
-        Assert-PackageArchitecture "$output/dumbagent.exe"
-        Assert-PackageArchitecture "$output/dumbagent-desktop.exe"
         [void][IO.Directory]::CreateDirectory("$output/runner/configs")
         [void][IO.Directory]::CreateDirectory("$output/models")
         Copy-Item -LiteralPath $runnerExe -Destination "$output/runner/DumbRunner.exe" -Force
@@ -132,11 +137,8 @@ try {
     if (Test-Path -LiteralPath $destination) { throw "Output folder already exists: $destination" }
     [void][IO.Directory]::CreateDirectory($destination)
     $docs = [IO.Directory]::CreateDirectory((Join-Path $destination "docs"))
-    $binaries = @('dumbagent.exe','dumbagent-desktop.exe')
     foreach ($exe in $binaries) {
-        $binary = Join-Path $metadata.target_directory "$Profile/$exe"
-        Assert-PackageArchitecture $binary
-        Copy-Item -LiteralPath $binary -Destination $destination
+        Copy-Item -LiteralPath "$output/$exe" -Destination $destination
     }
     [void][IO.Directory]::CreateDirectory("$destination/runner/configs")
     Copy-Item -LiteralPath $runnerExe -Destination "$destination/runner/DumbRunner.exe"

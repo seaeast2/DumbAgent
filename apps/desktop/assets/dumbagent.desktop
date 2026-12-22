@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=DumbAgent
+Comment=Chat with a local language model
+Comment[ko]=로컬 언어 모델과 대화
+TryExec=/usr/bin/dumbagent-desktop
+Exec=/usr/bin/dumbagent-desktop --from-menu
+Icon=dumbagent
+StartupWMClass=dumbagent
+Terminal=false
+Categories=Development;

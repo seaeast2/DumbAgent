@@ -120,3 +120,10 @@ info = dict(device=device, kind=kind, cuda_version=version, cuda_architectures=a
 (dest/'build.json').write_text(json.dumps(info, indent=2)+'\n')
 PYTHON
 mkdir -p "target/$profile/models"
+# Keep stable names for launchers and package contents.
+read -r product version < <("target/$profile/dumbagent" --version)
+[[ $product == dumbagent && -n $version ]]
+for binary in dumbagent dumbagent-desktop; do
+    ln -fT "target/$profile/$binary" "target/$profile/$binary-$version"
+    echo "Built target/$profile/$binary-$version"
+done

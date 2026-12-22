@@ -15,6 +15,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\dumbagent-desktop.exe
+SetupIconFile=..\apps\desktop\assets\dumbagent.ico
 OutputDir=..\target\package\release
 OutputBaseFilename={#PackageName}-Setup
 Compression=lzma2

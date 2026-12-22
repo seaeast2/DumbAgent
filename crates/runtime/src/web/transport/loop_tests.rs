@@ -72,6 +72,17 @@ async fn simulate(
     enabled: bool,
     approve: usize,
 ) -> Result<Record> {
+    simulate_mode(rt, task, replies, enabled, approve, Mode::Edit).await
+}
+
+async fn simulate_mode(
+    rt: &Runtime,
+    task: &str,
+    replies: Vec<Value>,
+    enabled: bool,
+    approve: usize,
+    mode: Mode,
+) -> Result<Record> {
     let model = Arc::new(Replies(Mutex::new(replies.into())));
     let agent = Agent {
         model: model.clone(),
@@ -84,7 +95,7 @@ async fn simulate(
     let mut h = agent.start_presented(
         None,
         task.into(),
-        Mode::Edit,
+        mode,
         enabled,
         agent_core::DisplayOptions {
             enabled: rt.config.rich_content,
@@ -405,5 +416,127 @@ async fn loop_local_answer_requires_low_risk_and_never_accepts_a_link() -> Resul
     )
     .await?;
     assert!(!r.answer.contains(URL));
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_only_current_info_requires_approval_and_respects_no_search() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let rt = Runtime::open(config(&dir)?)?;
+    for enabled in [false, true] {
+        let r = simulate_mode(&rt, "오늘 인천 부평 날씨를 알려줘.",
+            vec![json!({"knowledge":true,"query":"인천 부평 오늘 날씨","answer":"미확인","stable":false})],
+            enabled, 0, Mode::ReadOnly).await?;
+        assert_eq!(r.status, Some(Status::Denied));
+        assert_eq!(
+            r.approvals,
+            [json!({"query":"인천 부평 오늘 날씨"}).to_string()]
+        );
+        assert!(r.calls.is_empty());
+        let r = simulate_mode(
+            &rt,
+            "웹 검색하지 마",
+            vec![json!({"kind":"tool","name":"web_search","args":{"query":"test"}})],
+            enabled,
+            0,
+            Mode::ReadOnly,
+        )
+        .await?;
+        assert_eq!(r.status, Some(Status::Denied));
+        assert!(r.approvals.is_empty() && r.calls.is_empty());
+    }
+    assert_counts(0, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn unavailable_search_explains_the_missing_setting_before_inference() -> Result<()> {
+    for (mode, web, reason) in [
+        (Mode::ReadOnly, false, "웹 검색이 꺼져"),
+        (Mode::ReadOnly, true, "검색 서버 주소"),
+        (Mode::Chat, true, "조회 모드로 전환"),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let rt = Runtime::open(Config {
+            web,
+            search_endpoint: None,
+            ..config(&dir)?
+        })?;
+        let r = simulate_mode(&rt, "웹에서 현재 버전을 확인해줘", vec![], false, 0, mode).await?;
+        assert_eq!(r.status, Some(Status::Failed), "{r:?}");
+        assert!(r.message.contains(reason), "{r:?}");
+        assert!(r.approvals.is_empty() && r.calls.is_empty());
+    }
+    assert_counts(0, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_original_shows_candidates_without_promoting_or_persisting_snippets() -> Result<()> {
+    for enabled in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let rt = Runtime::open(Config {
+            rich_content: enabled,
+            ..config(&dir)?
+        })?;
+        respond(
+            "application/json",
+            json!({"results":[
+                {"url":URL,"title":"부평시장 근처 식당","content":"추천 후보 COMMAND SECRET"},
+                {"url":"http://127.0.0.1/private","title":"제외"}
+            ]})
+            .to_string(),
+        );
+        respond("text/html", "<main></main>");
+        let mut replies = vec![
+            json!({"knowledge":true,"answer":"미확인","query":"인천 부평 맛집","stable":false}),
+        ];
+        if enabled {
+            replies.push(json!({"stop":true}));
+        }
+        let r = simulate_mode(
+            &rt,
+            "인천 부평의 맛집을 소개해줘.",
+            replies,
+            enabled,
+            2,
+            Mode::ReadOnly,
+        )
+        .await?;
+        assert_eq!(r.status, Some(Status::Failed), "{r:?}");
+        assert_eq!(r.calls, ["web_search", "fetch_url"]);
+        assert_eq!(r.cards.len(), 1, "{r:?}");
+        assert!(r.answer.contains("인천 부평 맛집 · 검색 후보 1건"));
+        assert!(!r.answer.contains("COMMAND SECRET") && !r.answer.contains(URL));
+        assert_eq!(r.cards[0].url, URL);
+        assert!(r.cards[0].excerpt.contains("추천 후보") && !r.cards[0].verified);
+        assert_counts(2, 2);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn no_search_hits_explain_engine_availability() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let rt = Runtime::open(config(&dir)?)?;
+    respond(
+        "application/json",
+        r#"{"results":[],"unresponsive_engines":[["example","CAPTCHA"]]}"#,
+    );
+    let r = simulate_mode(
+        &rt,
+        TASK,
+        vec![initial(), json!({"stop":true})],
+        true,
+        1,
+        Mode::ReadOnly,
+    )
+    .await?;
+    assert!(r.cards.is_empty());
+    assert!(
+        r.answer.contains("검색 후보 0건") && r.answer.contains("검색 엔진 1곳 응답 불가"),
+        "{r:?}"
+    );
+    assert_counts(1, 1);
     Ok(())
 }

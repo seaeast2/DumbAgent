@@ -160,7 +160,7 @@ impl Agent {
                 .tools
                 .specs()
                 .into_iter()
-                .filter(|s| mode == Mode::Edit || (mode == Mode::ReadOnly && s.risk == Risk::Read))
+                .filter(|s| mode.allows_tool(s))
                 .collect(),
             spent: 0,
             started: Instant::now(),
@@ -255,13 +255,20 @@ type End = (Status, String);
 
 impl Turn {
     fn emit(&self, mut data: EventData) -> Result<()> {
-        if self.display.enabled
+        if (self.display.enabled || self.recovery.unverified)
             && let EventData::AnswerReady { presentation, .. } = &mut data
         {
+            use crate::presentation::WebSources;
             *presentation = Presentation::build(
                 &self.display,
                 &self.context.observations,
-                !self.private_context && !self.recovery.unverified,
+                if self.private_context {
+                    WebSources::Hidden
+                } else if self.recovery.unverified {
+                    WebSources::Candidates
+                } else {
+                    WebSources::WithCitations
+                },
             );
         }
         let mut stored = crate::privacy::durable(data.clone());
@@ -381,23 +388,40 @@ impl Turn {
             text: format!("응답을 한 번 교정합니다. {error}"),
         })
     }
+    fn search_unavailable(&self) -> &'static str {
+        if self.context.mode == Mode::Chat {
+            "대화 모드에서는 웹을 사용할 수 없습니다. 조회 모드로 전환하세요."
+        } else if self.specs.iter().any(|s| s.name == "fetch_url") {
+            "검색 서버 주소가 없습니다. 설정 및 진단에서 검색 서버를 지정하세요."
+        } else {
+            "웹 검색이 꺼져 있습니다. 설정 및 진단에서 웹 검색과 원문 조회를 허용하세요."
+        }
+    }
+
     async fn generate(&mut self, final_only: bool, replanning: bool) -> Result<Action> {
         let info = self.model.info();
         let focus = crate::source::Focus::from(&self.context);
         let mut compact = false;
         let mut retry_web_as_json: Option<prompt::WebEvidenceStep> = None;
         let mut pending_search = None;
-        let search_forbidden =
-            self.recovery.enabled && agent_loop::search_forbidden(&self.context.task);
+        let search_forbidden = agent_loop::search_forbidden(&self.context.task);
+        let can_search = self
+            .specs
+            .iter()
+            .any(|s| s.name == "web_search" && s.risk == Risk::Network);
+        if !can_search
+            && !search_forbidden
+            && prompt::is_web_question(&self.context.task)
+            && !self.context.task.contains("://")
+        {
+            bail!("{}", self.search_unavailable());
+        }
         let mut classify = !final_only
             && !search_forbidden
             && focus.is_none()
             && self.context.observations.is_empty()
             && self.context.correction.is_empty()
-            && self
-                .specs
-                .iter()
-                .any(|s| s.name == "web_search" && s.risk == Risk::Network)
+            && can_search
             && !self.contract.edit
             && !self.contract.verify
             && !self.contract.reproduce
@@ -509,10 +533,9 @@ impl Turn {
             } else {
                 None
             };
-            ensure!(
-                auto || !missing_quotes || alternative.is_some(),
-                "원문에서 요청한 근거를 확인할 수 없어 답변을 중단했습니다."
-            );
+            if !auto && missing_quotes && alternative.is_none() {
+                return Ok(self.recovery.unverified_answer());
+            }
             let candidates = if auto {
                 alternative
             } else {
@@ -567,9 +590,11 @@ impl Turn {
                         args: json!({}),
                     });
                 }
-                if !recover && latest.is_some_and(|o| o["name"] == "web_search" || o["ok"] == false)
+                if !recover
+                    && let Some(last) = latest
+                    && (last["name"] == "web_search" || last["ok"] == false)
                 {
-                    bail!("웹 원문 미확인 · 검색 결과가 없거나 조회에 실패했습니다.");
+                    return Ok(self.recovery.unverified_answer());
                 }
             }
             let select_source = candidates.is_some();
@@ -1228,6 +1253,9 @@ impl Turn {
             let call = match action {
                 Action::Final { mut text } => {
                     if self.recovery.unverified {
+                        if !self.private_context {
+                            text.push_str(&agent_loop::search_receipt(&self.context.observations));
+                        }
                         self.emit(EventData::AnswerReady {
                             text,
                             presentation: None,
@@ -1322,6 +1350,12 @@ impl Turn {
                 .find(|s| s.name == call.name)
                 .map(|s| s.risk)
             else {
+                if call.name == "web_search" {
+                    if self.context.mode == Mode::Chat {
+                        return Ok((Status::Denied, self.search_unavailable().into()));
+                    }
+                    bail!("{}", self.search_unavailable());
+                }
                 if self.tools.specs().iter().any(|s| s.name == call.name) {
                     return Ok((Status::Denied, "현재 모드에서 허용되지 않은 도구".into()));
                 }
@@ -1335,12 +1369,10 @@ impl Turn {
                     "사용자가 지정한 범위 또는 금지 조건 위반".into(),
                 ));
             }
-            if self.recovery.enabled
-                && matches!(
-                    call.name.as_str(),
-                    "web_search" | "web_search_diagnose" | "fetch_url"
-                )
-                && agent_loop::search_forbidden(&self.context.task)
+            if matches!(
+                call.name.as_str(),
+                "web_search" | "web_search_diagnose" | "fetch_url"
+            ) && agent_loop::search_forbidden(&self.context.task)
             {
                 return Ok((Status::Denied, "사용자가 검색을 금지했습니다.".into()));
             }

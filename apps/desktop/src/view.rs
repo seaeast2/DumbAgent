@@ -367,7 +367,7 @@ impl Desktop {
                     )
                     .child(icon(if self.expanded { DOWN } else { RIGHT }, 13., MUTED))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.expanded = !this.expanded;
+                        this.toggle_all_activity();
                         cx.notify();
                     })),
                 )
@@ -494,6 +494,18 @@ impl Desktop {
                     .child(center),
             )
             .into_any_element()
+    }
+
+    pub(crate) fn web_status(&self) -> &'static str {
+        if self.mode == Mode::Chat {
+            "대화 모드 · 웹 도구 사용 안 함"
+        } else if !self.config.web {
+            "설정에서 웹 사용 꺼짐"
+        } else if self.config.search_endpoint.is_none() {
+            "검색 서버 미설정 · 원문만 승인 후 조회"
+        } else {
+            "웹 검색·원문 조회 시 각각 승인"
+        }
     }
 
     fn composer(&self, cx: &mut Context<Self>) -> Div {
@@ -689,11 +701,7 @@ impl Desktop {
                 row()
                     .justify_between()
                     .px(px(3.))
-                    .child(label(if self.config.web {
-                        "웹 요청 승인 필요"
-                    } else {
-                        "웹 사용 안 함"
-                    }))
+                    .child(label(self.web_status()))
                     .when(self.terminal_live || !self.terminal.is_empty(), |r| {
                         r.child(button("output", "명령 출력").h(px(21.)).on_click(
                             cx.listener(|this, _, _, cx| this.toggle(Pane::Terminal, cx)),
@@ -750,6 +758,183 @@ impl Desktop {
 
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.content(window, cx);
+        // GNOME Wayland leaves window decorations to the client.
+        #[cfg(target_os = "linux")]
+        if !window.is_fullscreen()
+            && let gpui::Decorations::Client { tiling } = window.window_decorations()
+        {
+            return column()
+                .size_full()
+                .child(titlebar(window))
+                .child(content.flex_1().min_h(px(0.)))
+                .when(!window.is_maximized(), |root| resize_handles(root, tiling));
+        }
+        content
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn resize_handles(root: Div, tiled: gpui::Tiling) -> Div {
+    use gpui::{CursorStyle as Cursor, MouseButton, ResizeEdge as Edge};
+
+    // Paint above the title bar and the scrollable panes. The compositor owns
+    // the drag and enforces the window's minimum size and tiling constraints.
+    let edge = px(5.);
+    let corner = px(11.);
+    let handle = |side: Edge, cursor| {
+        div().absolute().occlude().cursor(cursor).on_mouse_down(
+            MouseButton::Left,
+            move |_, window, cx| {
+                cx.stop_propagation();
+                window.start_window_resize(side);
+            },
+        )
+    };
+    root.when(!tiled.top, |r| {
+        r.child(
+            handle(Edge::Top, Cursor::ResizeUpDown)
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(edge),
+        )
+    })
+    .when(!tiled.bottom, |r| {
+        r.child(
+            handle(Edge::Bottom, Cursor::ResizeUpDown)
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .h(edge),
+        )
+    })
+    .when(!tiled.left, |r| {
+        r.child(
+            handle(Edge::Left, Cursor::ResizeLeftRight)
+                .left_0()
+                .top_0()
+                .bottom_0()
+                .w(edge),
+        )
+    })
+    .when(!tiled.right, |r| {
+        r.child(
+            handle(Edge::Right, Cursor::ResizeLeftRight)
+                .right_0()
+                .top_0()
+                .bottom_0()
+                .w(edge),
+        )
+    })
+    .when(!tiled.top && !tiled.left, |r| {
+        r.child(
+            handle(Edge::TopLeft, Cursor::ResizeUpLeftDownRight)
+                .top_0()
+                .left_0()
+                .size(corner),
+        )
+    })
+    .when(!tiled.top && !tiled.right, |r| {
+        r.child(
+            handle(Edge::TopRight, Cursor::ResizeUpRightDownLeft)
+                .top_0()
+                .right_0()
+                .size(corner),
+        )
+    })
+    .when(!tiled.bottom && !tiled.left, |r| {
+        r.child(
+            handle(Edge::BottomLeft, Cursor::ResizeUpRightDownLeft)
+                .bottom_0()
+                .left_0()
+                .size(corner),
+        )
+    })
+    .when(!tiled.bottom && !tiled.right, |r| {
+        r.child(
+            handle(Edge::BottomRight, Cursor::ResizeUpLeftDownRight)
+                .bottom_0()
+                .right_0()
+                .size(corner),
+        )
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn titlebar(window: &Window) -> Div {
+    use gpui::MouseButton;
+
+    let controls = window.window_controls();
+    let button_width = 42.;
+    let controls_width =
+        button_width * (1 + controls.minimize as u8 + controls.maximize as u8) as f32;
+    let control = |id: &'static str, path: &str, hover| {
+        row()
+            .id(id)
+            .w(px(button_width))
+            .h_full()
+            .justify_center()
+            .cursor_pointer()
+            .hover(move |style| style.bg(rgb(hover)))
+            .child(icon(path, 17., TEXT))
+    };
+    let maximize = if window.is_maximized() {
+        "M4 8h12v12H4ZM8 8V4h12v12h-4"
+    } else {
+        "M5 5h14v14H5Z"
+    };
+    row()
+        .w_full()
+        .h(px(36.))
+        .flex_shrink_0()
+        .gap_0()
+        .bg(rgb(RAIL))
+        .border_b_1()
+        .border_color(rgb(BORDER))
+        .child(
+            row()
+                .flex_1()
+                .h_full()
+                .pl(px(controls_width))
+                .justify_center()
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(SUB))
+                .child("DumbAgent")
+                .on_mouse_down(MouseButton::Left, move |event, window, _| {
+                    if event.click_count == 2 && controls.maximize {
+                        window.zoom_window();
+                    } else {
+                        window.start_window_move();
+                    }
+                })
+                .when(controls.window_menu, |bar| {
+                    bar.on_mouse_down(MouseButton::Right, |event, window, _| {
+                        window.show_window_menu(event.position);
+                    })
+                }),
+        )
+        .when(controls.minimize, |bar| {
+            bar.child(
+                control("window-minimize", "M5 17h14", HOVER)
+                    .on_click(|_, window, _| window.minimize_window()),
+            )
+        })
+        .when(controls.maximize, |bar| {
+            bar.child(
+                control("window-maximize", maximize, HOVER)
+                    .on_click(|_, window, _| window.zoom_window()),
+            )
+        })
+        .child(
+            control("window-close", CLOSE, 0x4a2c32)
+                .on_click(|_, window, _| window.remove_window()),
+        )
+}
+
+impl Desktop {
+    fn content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         #[cfg(windows)]
         if let Some(manual) = &self.manual {
             return self.manual_panel(manual, cx);

@@ -154,6 +154,22 @@ pub enum Mode {
     ReadOnly,
     Edit,
 }
+
+impl Mode {
+    /// Availability only. Network calls still require a fresh approval per request.
+    pub fn allows_tool(self, spec: &ToolSpec) -> bool {
+        match self {
+            Self::Chat => false,
+            Self::ReadOnly => {
+                spec.risk == Risk::Read
+                    || (spec.risk == Risk::Network
+                        && matches!(spec.name.as_str(), "web_search" | "fetch_url"))
+            }
+            Self::Edit => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {

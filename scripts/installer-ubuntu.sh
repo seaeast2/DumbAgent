@@ -39,6 +39,8 @@ PY
 )
 version="$version+$(date -u +%Y%m%d%H%M%S)"
 package="dumbagent_${version}_${variant}_amd64.deb"
+# Keep epoch 1 in dpkg metadata so 0.0.1 upgrades the earlier 0.1.0 builds.
+deb_version="1:$version"
 root="$tmp/debian/dumbagent"
 mkdir -p "$root"/{opt,DEBIAN,usr/bin,usr/share/applications}
 mv "$payload" "$root/opt/dumbagent"
@@ -56,17 +58,10 @@ exec /opt/dumbagent/dumbagent-desktop "$@"
 LAUNCHER
 chmod 755 "$root/usr/bin/dumbagent-desktop"
 entry="$root/usr/share/applications/dumbagent.desktop"
-cat > "$entry" <<'DESKTOP'
-[Desktop Entry]
-Type=Application
-Name=DumbAgent
-Comment=Chat with a local language model
-Comment[ko]=로컬 언어 모델과 대화
-Exec=/usr/bin/dumbagent-desktop --from-menu
-Icon=applications-development
-Terminal=false
-Categories=Development;
-DESKTOP
+install -m644 apps/desktop/assets/dumbagent.desktop "$entry"
+icons="$root/usr/share/icons/hicolor"
+install -Dm644 "$root/opt/dumbagent/dumbagent.svg" "$icons/scalable/apps/dumbagent.svg"
+install -Dm644 apps/desktop/assets/dumbagent.png "$icons/128x128/apps/dumbagent.png"
 desktop-file-validate "$entry"
 
 # Resolve actual ELF dependencies, including ICU and the build host's libc ABI.
@@ -96,7 +91,7 @@ else
 fi
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: dumbagent
-Version: $version
+Version: $deb_version
 Architecture: amd64
 Section: utils
 Priority: optional

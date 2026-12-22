@@ -22,6 +22,46 @@ pub(super) struct Evidence {
     entries: Vec<Entry>,
 }
 
+pub(super) fn search_preview(event: &Event, log: &[Event]) -> Option<Div> {
+    let EventData::ApprovalRequested { call, .. } = &event.data else {
+        return None;
+    };
+    if call.name != "fetch_url" {
+        return None;
+    }
+    let url = call.args["url"].as_str()?;
+    let entry = log
+        .iter()
+        .rev()
+        .filter(|e| {
+            e.turn_id == event.turn_id
+                && e.seq < event.seq
+                && matches!(&e.data, EventData::ToolFinished { name, .. } if name == "web_search")
+        })
+        .find_map(|e| {
+            for_event(e, log)?
+                .entries
+                .into_iter()
+                .find(|hit| hit.url.as_deref() == Some(url))
+        })?;
+    Some(
+        column()
+            .gap(px(5.))
+            .p(px(10.))
+            .bg(rgb(PANEL))
+            .rounded(px(8.))
+            .child(label("검색 후보 · 원문 미확인").text_color(rgb(GOLD)))
+            .child(div().text_color(rgb(TEXT)).child(entry.title))
+            .child(label(url.to_owned()).truncate())
+            .child(
+                div()
+                    .text_color(rgb(SUB))
+                    .text_size(px(13.))
+                    .child(ellipsis(&entry.text, 280)),
+            ),
+    )
+}
+
 pub(super) fn for_event(event: &Event, log: &[Event]) -> Option<Evidence> {
     let EventData::ToolFinished {
         name,

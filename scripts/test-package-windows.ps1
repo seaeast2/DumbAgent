@@ -79,6 +79,10 @@ try {
         }
     }
     $env:DUMBAGENT_HOME = Join-Path $test '앱 데이터'
+    if (!$name.StartsWith("DumbAgent-$($manifest.version)-", [StringComparison]::Ordinal) -or
+        (Invoke-PackageCli --version) -cne "dumbagent $($manifest.version)") {
+        throw 'ZIP filename, manifest and CLI versions must match'
+    }
     [void][IO.Directory]::CreateDirectory($workspace)
     'package_probe_v1' | Set-Content -LiteralPath "$workspace/테스트.txt" -Encoding utf8
     Invoke-PackageCli --help | Out-Null

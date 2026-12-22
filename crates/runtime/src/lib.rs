@@ -303,6 +303,24 @@ impl Runtime {
     }
     pub async fn shutdown(&self) {
         self.close_browser().await;
+        self.stop_runners().await;
+    }
+
+    /// Called by the idle desktop worker before testing a new local model.
+    /// If the probe fails, reconnect the previous configuration on demand.
+    pub async fn release_models(&mut self) {
+        self.stop_runners().await;
+        self.runner = Default::default();
+        self.profiles = Arc::new(
+            self.profiles
+                .keys()
+                .map(|key| (key.clone(), Arc::new(OnceCell::new())))
+                .collect(),
+        );
+        self.active = Default::default();
+    }
+
+    async fn stop_runners(&self) {
         for cell in self.profiles.values() {
             if let Some(r) = cell.get() {
                 r.shutdown().await;

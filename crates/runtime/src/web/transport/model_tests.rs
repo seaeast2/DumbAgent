@@ -304,6 +304,14 @@ async fn separate_user_searches(local: bool) -> Result<()> {
 
 #[tokio::test]
 async fn public_knowledge_checks_local_draft_against_original_only() -> Result<()> {
+    for mode in [Mode::ReadOnly, Mode::Edit] {
+        reset();
+        verify_public_knowledge(mode).await?;
+    }
+    Ok(())
+}
+
+async fn verify_public_knowledge(mode: Mode) -> Result<()> {
     struct Knowledge;
     #[async_trait::async_trait]
     impl ModelProvider for Knowledge {
@@ -359,7 +367,7 @@ async fn public_knowledge_checks_local_draft_against_original_only() -> Result<(
         instructions: String::new(),
         limits: Limits::default(),
     };
-    let mut handle = agent.start(None, "현재 버전은 무엇인가요?".into(), Mode::Edit)?;
+    let mut handle = agent.start(None, "현재 버전은 무엇인가요?".into(), mode)?;
     let mut expected = VecDeque::from([search("web_search", QUERY), page(unavailable), page(URL)]);
     let mut answer = String::new();
     let mut success = false;

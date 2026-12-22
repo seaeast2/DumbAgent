@@ -44,6 +44,16 @@ fn event_title(data: &EventData, recheck: bool) -> (String, u32) {
         }
         ToolStarted { call, .. } => (format!("도구 실행  ·  {}", call.name), SUB),
         ToolFinished { name, result, .. } => {
+            if name == "web_search"
+                && result.success
+                && let Ok(data) = serde_json::from_str::<serde_json::Value>(&result.output)
+                && let Some(hits) = data["content"].as_array()
+            {
+                return (
+                    format!("웹 검색  ·  후보 {}건", hits.len()),
+                    if hits.is_empty() { GOLD } else { MINT },
+                );
+            }
             let state = if result.success { "성공" } else { "실패" };
             let code = result
                 .exit_code
@@ -119,6 +129,67 @@ fn body(data: &EventData) -> Option<&str> {
 
         _ => None,
     }
+}
+
+// Each visible part of a turn gets one disclosure. A page can start mid-turn.
+fn activities(events: &[Event]) -> impl Iterator<Item = (u64, &[Event])> {
+    events
+        .chunk_by(|a, b| a.turn_id == b.turn_id)
+        .filter_map(|turn| {
+            let first = turn.iter().find(|event| body(&event.data).is_none())?;
+            Some((first.seq, turn))
+        })
+}
+
+fn activity_summary(turn: &[Event], live: bool) -> (String, u32) {
+    let mut models = 0;
+    let mut tools = 0;
+    let mut searches = 0;
+    let mut pages = 0;
+    let mut answered = false;
+    let mut state = ("작업 기록".to_string(), MUTED);
+    for event in turn {
+        match &event.data {
+            EventData::ModelStarted { .. } => models += 1,
+            EventData::ToolStarted { call, .. } => match call.name.as_str() {
+                "web_search" => searches += 1,
+                "fetch_url" => pages += 1,
+                _ => tools += 1,
+            },
+            EventData::AnswerReady { .. } => answered = true,
+            EventData::TurnEnded {
+                status, message, ..
+            } if *status != Status::Success => {
+                state = (
+                    if answered && message.starts_with("웹 미확인") {
+                        "원문 미확인".into()
+                    } else {
+                        ellipsis(&message.replace('\n', " "), 90)
+                    },
+                    if answered || *status != Status::Failed {
+                        GOLD
+                    } else {
+                        RED
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+    if live {
+        state = ("작업 중".into(), MINT);
+    }
+    for (name, count) in [
+        ("웹 검색", searches),
+        ("원문 조회", pages),
+        ("도구 실행", tools),
+        ("모델 호출", models),
+    ] {
+        if count > 0 {
+            state.0.push_str(&format!("  ·  {name} {count}회"));
+        }
+    }
+    state
 }
 
 fn detail(event: &Event, recheck: bool) -> String {
@@ -305,6 +376,15 @@ impl Desktop {
         }
     }
 
+    pub(crate) fn activity_expanded(&self, turn: &str) -> bool {
+        self.expanded ^ self.activity_overrides.contains(turn)
+    }
+
+    pub(crate) fn toggle_all_activity(&mut self) {
+        self.expanded = !self.expanded;
+        self.activity_overrides.clear();
+    }
+
     pub fn transcript(&self, cx: &mut Context<Self>) -> AnyElement {
         let feed = div()
             .id("timeline")
@@ -367,8 +447,56 @@ impl Desktop {
                     )
                 };
         }
+        let mut groups = activities(shown).peekable();
         for (index, event) in shown.iter().enumerate() {
             let seq = event.seq;
+            let expanded = self.activity_expanded(&event.turn_id);
+            if let Some((_, turn)) = groups.next_if(|(first, _)| *first == seq) {
+                let id = event.turn_id.clone();
+                let live = self.active_turn.as_ref() == Some(&id) && self.control.is_some();
+                let (summary, color) = activity_summary(turn, live);
+                history = history.child(
+                    button(("activity", seq as usize), "")
+                        .w_full()
+                        .justify_start()
+                        .child(icon(if expanded { DOWN } else { RIGHT }, 14., color))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .truncate()
+                                .text_color(rgb(color))
+                                .child(summary),
+                        )
+                        .child(label(if expanded { "접기" } else { "상세" }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !this.activity_overrides.remove(&id) {
+                                this.activity_overrides.insert(id.clone());
+                            }
+                            cx.notify();
+                        })),
+                );
+            }
+            // Declining a page load ends the turn without an AnswerReady.
+            // Keep the already approved search snippet available locally.
+            if matches!(
+                event.data,
+                EventData::TurnEnded {
+                    status: Status::Denied,
+                    ..
+                }
+            ) && let Some(request) = self.log[..page.start + index]
+                .iter()
+                .rev()
+                .take_while(|e| e.turn_id == event.turn_id)
+                .find(|e| matches!(e.data, EventData::ApprovalRequested { .. }))
+                && let Some(preview) = evidence::search_preview(request, &self.log)
+            {
+                history = history.child(preview);
+            }
+            if !expanded && body(&event.data).is_none() {
+                continue;
+            }
             let (title, color) = self.display_title(event);
             if let Some(text) = body(&event.data) {
                 let user = matches!(
@@ -455,7 +583,7 @@ impl Desktop {
                                 })
                                 .child(content),
                         )
-                        .when_some(contract, |c, contract| {
+                        .when_some(contract.filter(|_| expanded), |c, contract| {
                             c.child(label(format!(
                                 "목표 v{}  ·  {}{}",
                                 contract.version,
@@ -468,15 +596,7 @@ impl Desktop {
                             )))
                         }),
                 );
-            } else if self.expanded
-                || history::deferred(event)
-                || matches!(
-                    event.data,
-                    EventData::ToolFinished { .. }
-                        | EventData::TurnEnded { .. }
-                        | EventData::ApprovalRequested { .. }
-                )
-            {
+            } else {
                 let selected = self.pane == Pane::Event(seq);
                 let glyph = match event.data {
                     EventData::TurnEnded {
@@ -528,7 +648,7 @@ impl Desktop {
                     .child(
                         button("page-format", if self.expanded { "접기" } else { "펼치기" })
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.expanded = !this.expanded;
+                                this.toggle_all_activity();
                                 cx.notify();
                             })),
                     )
@@ -724,11 +844,7 @@ impl Desktop {
                 Mode::Edit => "도구별 승인 후 편집",
             })
             .child(label("웹 요청"))
-            .child(if self.config.web {
-                "승인 후 사용"
-            } else {
-                "비활성화"
-            });
+            .child(self.web_status());
         if let Some(model) = &self.model_info {
             content = content.child(label("연결된 모델")).child(format!(
                 "{} · {} · {}\n문맥 한도 {} 토큰",
@@ -879,7 +995,7 @@ impl Desktop {
         ));
         for (index, spec) in self.specs.iter().enumerate() {
             let prompt = command_template(spec, self.attachment.as_deref());
-            let needs_edit = spec.risk != Risk::Read;
+            let needs_edit = !Mode::ReadOnly.allows_tool(spec);
             tools = tools.child(
                 column()
                     .id(("spec", index))
@@ -1015,6 +1131,9 @@ impl Desktop {
         } else {
             output = output.child(text);
         }
+        if approval && let Some(preview) = evidence::search_preview(event, &self.log) {
+            output = output.child(preview);
+        }
         if let Some(trace) = trace {
             output = column().gap(px(10.)).child(label(trace)).child(output);
         }
@@ -1139,6 +1258,53 @@ mod tests {
     use super::*;
     use agent_core::{CheckRun, TaskOutcome, ToolExecutor};
     use std::{fs, path::Path};
+
+    #[test]
+    fn activity_is_grouped_per_turn_even_across_page_boundaries() {
+        let mut rows = Vec::new();
+        for turn in ["first", "next"] {
+            for data in [
+                EventData::TurnStarted {
+                    contract: None,
+                    prompt: "질문".into(),
+                    mode: Mode::ReadOnly,
+                },
+                EventData::ModelStarted {
+                    model: "qwen".into(),
+                },
+                EventData::ToolStarted {
+                    call_id: "a".into(),
+                    call: agent_core::ToolCall {
+                        name: "web_search".into(),
+                        args: serde_json::json!({}),
+                    },
+                },
+                EventData::AnswerReady {
+                    text: "답변".into(),
+                    presentation: None,
+                },
+                checked_event(0).data,
+            ] {
+                rows.push(Event {
+                    data,
+                    seq: rows.len() as u64 + 1,
+                    turn_id: turn.into(),
+                    ..checked_event(0)
+                });
+            }
+        }
+        assert_eq!(
+            activities(&rows).map(|(id, _)| id).collect::<Vec<_>>(),
+            [2, 7]
+        );
+        assert_eq!(
+            activities(&rows[2..]).map(|(id, _)| id).collect::<Vec<_>>(),
+            [3, 7]
+        );
+        assert_eq!(rows.iter().filter(|e| body(&e.data).is_some()).count(), 4);
+        let summary = activity_summary(&rows[..5], false).0;
+        assert!(summary.contains("웹 검색 1회") && summary.contains("모델 호출 1회"));
+    }
 
     fn checked_event(at: i64) -> Event {
         Event {

@@ -258,6 +258,11 @@ pub(crate) fn destination(cfg: &Config, search: bool, text: &str) -> Result<Url>
     url.query_pairs_mut()
         .append_pair("q", text)
         .append_pair("format", "json");
+    if local && text.chars().any(|c| ('가'..='힣').contains(&c)) {
+        url.query_pairs_mut()
+            .append_pair("language", "ko-KR")
+            .append_pair("engines", "naver,google,duckduckgo,bing");
+    }
     if !local {
         validate(&url)?;
     }
@@ -364,8 +369,7 @@ fn extract(html: &str) -> String {
     String::new()
 }
 
-fn summarize(body: &str) -> Result<Value> {
-    let value: Value = serde_json::from_str(body)?;
+fn summarize(value: &Value) -> Result<Value> {
     let hits = value["results"]
         .as_array()
         .context("SearXNG 결과 형식이 다릅니다")?;
@@ -410,9 +414,12 @@ fn document(
         .to_ascii_lowercase();
     let is_json =
         kind == "application/json" || (kind.starts_with("application/") && kind.ends_with("+json"));
+    let mut unavailable = 0;
     let content = if search {
         ensure!(is_json, "SearXNG JSON 응답이 필요합니다");
-        summarize(body)?
+        let data: Value = serde_json::from_str(body)?;
+        unavailable = data["unresponsive_engines"].as_array().map_or(0, Vec::len);
+        summarize(&data)?
     } else if matches!(kind.as_str(), "text/html" | "application/xhtml+xml") {
         let text = extract(body);
         ensure!(
@@ -434,14 +441,15 @@ fn document(
         }
         json!(body.chars().take(MAX_CHARS).collect::<String>())
     };
-    Ok(
-        json!({"source":url.as_str(),"retrieved_at":retrieved_at.to_rfc3339(),
+    let mut doc = json!({"source":url.as_str(),"retrieved_at":retrieved_at.to_rfc3339(),
         "source_type":if search{"search_preview"}else{"original"},
         "truncated":search || body.chars().count()>MAX_CHARS,
         "sha256":format!("{:x}",<sha2::Sha256 as sha2::Digest>::digest(body.as_bytes())),
-        "content":content})
-        .to_string(),
-    )
+        "content":content});
+    if unavailable > 0 {
+        doc["unresponsive_engines"] = json!(unavailable);
+    }
+    Ok(doc.to_string())
 }
 
 fn decode_document(
@@ -800,7 +808,7 @@ mod tests {
             let url = format!("https://docs.example.org{suffix}");
             assert!(destination(&cfg, false, &url).is_err(), "{url}");
             let data = json!({"results":[{"url":url,"title":"private"}]});
-            assert_eq!(summarize(&data.to_string()).unwrap(), json!([]));
+            assert_eq!(summarize(&data).unwrap(), json!([]));
         }
         assert!(destination(&cfg, false, "https://docs.example.org/task-guide/@team").is_ok());
     }
@@ -894,7 +902,7 @@ mod tests {
         let hits: Vec<_> = (0..12)
             .map(|n| json!({"url":format!("https://example.org/{n}"),"content":large}))
             .collect();
-        let result = summarize(&json!({"results":hits}).to_string()).unwrap();
+        let result = summarize(&json!({"results":hits})).unwrap();
         assert_eq!(result.as_array().unwrap().len(), 5);
         assert_eq!(result[0]["preview"].as_str().unwrap().chars().count(), 800);
     }

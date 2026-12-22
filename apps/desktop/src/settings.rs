@@ -1,11 +1,17 @@
+pub(crate) mod catalog;
+mod models;
 use crate::{Desktop, Input, Pane, Pick, Request, theme::*};
 use dumbagent_runtime::{Config, LOCAL_SEARXNG_ENDPOINT};
 use gpui::{App, Div, Entity, Focusable, FontWeight, Window, div, prelude::*, px};
+use models::Models;
 
 pub struct Settings {
     pub worker: Option<Box<crate::worker::Report>>,
     pub review: Option<crate::worker::Action>,
     attach: bool,
+    manual: bool,
+    models: Models,
+    load_error: Option<String>,
     exe: Entity<Input>,
     file: Entity<Input>,
     endpoint: Entity<Input>,
@@ -18,12 +24,25 @@ pub struct Settings {
 
 impl Settings {
     pub fn new(config: &Config, cx: &mut Context<Desktop>) -> Self {
+        let (root, load_error) = match catalog::load(&config.runner.config) {
+            Ok(root) => (root, None),
+            Err(error) => (
+                serde_json::json!({}),
+                Some(format!(
+                    "모델 목록을 읽지 못했습니다. {error:#} 원본을 유지하고 새 목록을 만들 수 있습니다."
+                )),
+            ),
+        };
+        let models = Models::new(root, config.runner.model.as_deref(), cx);
         let mut field = |value, hint| cx.new(|cx| Input::new(value, hint, false, cx));
         let runner = &config.runner;
         Self {
             worker: None,
             review: None,
             attach: runner.endpoint.is_some(),
+            manual: false,
+            models,
+            load_error,
             exe: field(
                 runner.exe.display().to_string(),
                 if cfg!(windows) {
@@ -61,15 +80,51 @@ impl Settings {
         let text = |field: &Entity<Input>| field.read(cx).text().trim().to_owned();
         let optional = |value: String| (!value.is_empty()).then_some(value);
         config.runner.exe = text(&self.exe).into();
-        config.runner.config = text(&self.file).into();
+        if !self.attach {
+            config.runner.config = text(&self.file).into();
+        }
         config.runner.endpoint = self.attach.then(|| text(&self.endpoint));
-        config.runner.model = optional(text(&self.model));
+        if self.manual || self.attach {
+            config.runner.model = optional(text(&self.model));
+        }
         config.web = self.web;
         config.agent_loop = self.agent_loop;
         config.rich_content = self.rich_content;
         config.search_endpoint = optional(text(&self.search));
         config
     }
+}
+
+fn text(input: &Entity<Input>, cx: &App) -> String {
+    input.read(cx).text().trim().to_owned()
+}
+
+fn field(
+    name: &'static str,
+    input: &Entity<Input>,
+    browse: Option<(&'static str, Pick)>,
+    cx: &mut Context<Desktop>,
+) -> Div {
+    column().gap(px(5.)).child(label(name)).child(
+        row()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .rounded(px(8.))
+                    .px(px(12.))
+                    .py(px(7.))
+                    .border_1()
+                    .border_color(rgb(BORDER))
+                    .bg(rgb(RAIL))
+                    .child(input.clone()),
+            )
+            .when_some(browse, |row, (id, target)| {
+                row.child(button(id, "찾기").bg(rgb(CONTROL)).on_click(
+                    cx.listener(move |this, _, window, cx| this.pick(target.clone(), window, cx)),
+                ))
+            }),
+    )
 }
 
 impl Desktop {
@@ -92,7 +147,10 @@ impl Desktop {
     }
 
     fn display_only(&self, setup: &Settings, cx: &App) -> bool {
-        if !self.ready || self.config.rich_content == setup.rich_content {
+        if !self.ready
+            || self.config.rich_content == setup.rich_content
+            || (!setup.attach && !setup.manual && !setup.models.unchanged(cx))
+        {
             return false;
         }
         let mut config = setup.apply(self.config.clone(), cx);
@@ -100,50 +158,121 @@ impl Desktop {
         matches!((serde_json::to_value(config),serde_json::to_value(&self.config)),(Ok(a),Ok(b)) if a==b)
     }
 
-    fn save(&mut self, cx: &mut Context<Self>) {
+    fn save(&mut self, test: bool, cx: &mut Context<Self>) {
         if self.busy() {
             return;
         }
         if let Some(setup) = &self.setup {
-            let config = setup.apply(self.config.clone(), cx);
+            let mut config = setup.apply(self.config.clone(), cx);
             if self.display_only(setup, cx) {
                 self.open(config, self.session.clone(), true, cx);
                 return;
             }
+            let mut models = None;
+            if !setup.attach && !setup.manual {
+                let editor = &setup.models;
+                let import = config.runner.config.parent()
+                    != Some(Config::path().with_file_name("runner").as_path());
+                match editor.changes(import, cx) {
+                    Ok((json, model)) => {
+                        if !editor.unchanged(cx)
+                            || config.runner.config != self.config.runner.config
+                            || config.runner.model.is_some()
+                            || self.config.runner.endpoint.is_some()
+                        {
+                            config.runner.model = model;
+                        }
+                        models = json;
+                    }
+                    Err(err) => {
+                        self.message = Some((err.to_string(), true));
+                        cx.notify();
+                        return;
+                    }
+                }
+            }
             self.request(
-                Request::Configure(Box::new(config), self.session.clone()),
-                "러너 연결 및 시험 추론 중",
+                Request::Configure {
+                    config: Box::new(config),
+                    session: self.session.clone(),
+                    models,
+                    test,
+                },
+                if test {
+                    "모델 확인 및 시험 추론 중"
+                } else {
+                    "모델 확인 및 저장 중"
+                },
                 cx,
             );
         }
     }
 
-    pub fn render_settings(&self, setup: &Settings, cx: &mut Context<Self>) -> Div {
-        let field = |name: &'static str, input: &Entity<Input>, browse: Option<&'static str>| {
-            let input = input.clone();
-            column().gap(px(6.)).child(label(name)).child(
-                row()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .rounded(px(8.))
-                            .px(px(12.))
-                            .py(px(8.))
-                            .border_1()
-                            .border_color(rgb(BORDER))
-                            .bg(rgb(RAIL))
-                            .child(input.clone()),
-                    )
-                    .when_some(browse, |row, id| {
-                        row.child(button(id, "찾기").bg(rgb(CONTROL)).on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.pick(Pick::Field(input.clone()), window, cx)
-                            },
-                        )))
-                    }),
+    fn connection_fields(&self, setup: &Settings, cx: &mut Context<Self>) -> Div {
+        let fields = column().gap(px(16.));
+        if setup.attach {
+            return fields
+                .child(field("서버 주소 · 루프백 전용", &setup.endpoint, None, cx))
+                .child(field("모델 ID", &setup.model, None, cx));
+        }
+        fields
+            .when_some(setup.load_error.clone(), |col, err| {
+                col.child(label(err).text_color(rgb(RED)))
+            })
+            .when(!setup.manual, |col| col.child(setup.models.render(cx)))
+            .when(setup.manual, |col| {
+                col.child(field(
+                    "러너 설정 파일",
+                    &setup.file,
+                    Some(("runner-config", Pick::Field(setup.file.clone()))),
+                    cx,
+                ))
+                .child(field("모델 ID", &setup.model, None, cx))
+            })
+            .child(
+                button(
+                    "use-json",
+                    if setup.manual {
+                        "모델 목록으로 열기"
+                    } else {
+                        "JSON 직접 지정"
+                    },
+                )
+                .self_start()
+                .bg(rgb(CONTROL))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(setup) = &mut this.setup {
+                        let path = std::path::PathBuf::from(text(&setup.file, cx));
+                        if setup.manual
+                            && (path != this.config.runner.config || setup.load_error.is_some())
+                        {
+                            match catalog::load(&path) {
+                                Ok(root) => {
+                                    setup.models =
+                                        Models::new(root, Some(&text(&setup.model, cx)), cx);
+                                    setup.load_error = None;
+                                }
+                                Err(err) => {
+                                    setup.load_error = Some(err.to_string());
+                                    cx.notify();
+                                    return;
+                                }
+                            }
+                        }
+                        setup.manual = !setup.manual;
+                        cx.notify();
+                    }
+                })),
             )
-        };
+            .child(field(
+                "실행 파일",
+                &setup.exe,
+                Some(("exe", Pick::Field(setup.exe.clone()))),
+                cx,
+            ))
+    }
+
+    pub fn render_settings(&self, setup: &Settings, cx: &mut Context<Self>) -> Div {
         let connection = row().gap(px(4.)).children(
             [(false, "직접 실행"), (true, "기존 서버 연결")]
                 .into_iter()
@@ -175,14 +304,7 @@ impl Desktop {
                 ),
             )
             .child(connection)
-            .when(setup.attach, |col| {
-                col.child(field("서버 주소 · 루프백 전용", &setup.endpoint, None))
-            })
-            .when(!setup.attach, |col| {
-                col.child(field("실행 파일", &setup.exe, Some("exe")))
-                    .child(field("러너 설정 파일", &setup.file, Some("runner-config")))
-            })
-            .child(field("모델 ID", &setup.model, None))
+            .child(self.connection_fields(setup,cx))
             .child(
                 row().justify_between().child(
                     column().gap(px(4.)).child("사진과 웹 출처 카드")
@@ -240,7 +362,7 @@ impl Desktop {
                     ),
             )
             .when(setup.web, |col| {
-                col.child(field("검색 서버", &setup.search, None)).child(
+                col.child(field("검색 서버", &setup.search, None,cx)).child(
                     button("local-searxng", "로컬 SearXNG 주소 사용").on_click(cx.listener(
                         |this, _, window, cx| {
                             if let Some(setup) = &this.setup {
@@ -277,6 +399,7 @@ impl Desktop {
                         .child(div().text_color(rgb(TEXT)).child(report)),
                 )
             });
+        let display_only = self.display_only(setup, cx);
         column()
             .size_full()
             .child(
@@ -318,17 +441,27 @@ impl Desktop {
                         )
                     })
                     .when(!self.busy(), |row| {
-                        row.child(
-                            primary(
-                                "test",
-                                if self.display_only(setup, cx) {
-                                    "표시 설정 저장"
-                                } else {
-                                    "모델 시험 후 저장"
-                                },
+                        let can_test = setup.attach || setup.manual || setup.models.has_chat();
+                        row.when(!setup.attach && !setup.manual && !display_only, |r| {
+                            r.child(
+                                button("model-save", "저장")
+                                    .bg(rgb(CONTROL))
+                                    .on_click(cx.listener(|this, _, _, cx| this.save(false, cx))),
                             )
-                            .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-                        )
+                        })
+                        .when(can_test || display_only, |r| {
+                            r.child(
+                                primary(
+                                    "test",
+                                    if display_only {
+                                        "표시 설정 저장"
+                                    } else {
+                                        "모델 시험 후 저장"
+                                    },
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| this.save(true, cx))),
+                            )
+                        })
                     }),
             )
     }

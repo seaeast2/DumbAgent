@@ -81,7 +81,11 @@ async fn turn(
     bridge.send(Request::Turn {
         session: None,
         prompt,
-        mode: Mode::Edit,
+        mode: if matches!(scenario, Scenario::Diagnose) {
+            Mode::Edit
+        } else {
+            Mode::ReadOnly
+        },
     })?;
     let mut control = None;
     let mut approvals = 0;

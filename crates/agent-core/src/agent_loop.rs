@@ -122,12 +122,19 @@ pub(crate) fn requires_evidence(task: &str) -> bool {
         "최신",
         "현재",
         "실시간",
+        "오늘",
+        "내일",
+        "지금",
+        "어제",
         "검증",
         "source",
         "citation",
         "current",
         "latest",
         "today",
+        "tomorrow",
+        "yesterday",
+        "realtime",
     ]
     .iter()
     .any(|p| flat.contains(p))
@@ -135,6 +142,42 @@ pub(crate) fn requires_evidence(task: &str) -> bool {
 
 pub(crate) fn count(items: &[Value], name: &str) -> usize {
     items.iter().filter(|v| v["name"] == name).count()
+}
+
+// Persist only the approved queries and counts. Untrusted snippets belong to
+// the live presentation and must not become assistant text in the next turn.
+pub(crate) fn search_receipt(items: &[Value]) -> String {
+    let mut lines = String::new();
+    for item in items.iter().filter(|item| item["name"] == "web_search") {
+        let Some(query) = item["args"]["query"].as_str().filter(|q| !sensitive(q)) else {
+            continue;
+        };
+        let data = item["result"]
+            .as_str()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok());
+        let result = if item["ok"] != true {
+            match item["status"].as_str() {
+                Some("timeout") => "검색 시간 초과".into(),
+                Some("unavailable") => "검색 서버 연결 실패".into(),
+                _ => "검색 요청 실패".into(),
+            }
+        } else if let Some(data) = data
+            && let Some(hits) = data["content"].as_array()
+        {
+            let mut count = format!("검색 후보 {}건", hits.len());
+            if let Some(n) = data["unresponsive_engines"].as_u64().filter(|&n| n > 0) {
+                count.push_str(&format!(" · 검색 엔진 {n}곳 응답 불가"));
+            }
+            count
+        } else {
+            "결과를 읽지 못했습니다".into()
+        };
+        lines.push_str(&format!("\n- {} · {result}", prompt::clipped(query, 100)));
+    }
+    if !lines.is_empty() {
+        lines.insert(0, '\n');
+    }
+    lines
 }
 
 #[derive(Default)]
@@ -264,10 +307,14 @@ impl State {
                 text: format!("웹 미확인 · 모델 자체 답변\n{text}"),
             }));
         }
+        Ok(Some(self.unverified_answer()))
+    }
+
+    pub fn unverified_answer(&mut self) -> prompt::Action {
         self.unverified = true;
-        Ok(Some(prompt::Action::Final {
-            text: "웹 미확인 · 원문 근거를 확보하지 못해 답을 확정할 수 없습니다.".into(),
-        }))
+        prompt::Action::Final {
+            text: "웹 미확인 · 원문에서 답변을 뒷받침할 근거를 확인하지 못했습니다.".into(),
+        }
     }
 }
 

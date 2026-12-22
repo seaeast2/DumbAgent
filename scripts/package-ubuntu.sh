@@ -15,7 +15,9 @@ if [[ $revision != "$(git rev-parse ":$runner")" || -n $(git -C "$runner" status
 fi
 ./scripts/build-ubuntu.sh --release "$@"
 variant=$(python3 -c 'import json; m=json.load(open("target/release/runner/build.json")); print(m["device"]+"-"+m["kind"])')
-name="DumbAgent-ubuntu-x86_64-$variant-$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)"
+read -r product version < <(target/release/dumbagent --version)
+[[ $product == dumbagent && -n $version ]]
+name="DumbAgent-$version-ubuntu-x86_64-$variant-$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)"
 out="$PWD/target/package/release"
 dir="$out/$name"
 mkdir -p "$out"
@@ -26,6 +28,7 @@ install -m755 target/release/runner/DumbRunner "$dir/runner/"
 install -m644 target/release/runner/configs/text.json "$dir/runner/configs/"
 install -m644 docs/runner-notices.txt "$dir/runner/"
 install -m644 README.md "$dir/"
+install -m644 apps/desktop/assets/dumbagent.svg "$dir/"
 if [[ $variant == *-media || $variant == *-voice ]]; then
     install -m755 scripts/setup-media-models.py "$dir/"
 fi
@@ -35,16 +38,19 @@ if [[ $variant == *-voice ]]; then
     cp -R docs/voice-2026-12-22 "$dir/docs/"
 fi
 cargo metadata --offline --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > "$dir/metadata.tmp"
-python3 - "$dir" "$revision" <<'PY'
+python3 - "$dir" "$revision" "$version" <<'PY'
 import json, pathlib, subprocess, sys
 root = pathlib.Path(sys.argv[1])
 metadata = root / 'metadata.tmp'
 packages = json.loads(metadata.read_text())['packages']
 metadata.unlink()
+for name in ('dumbagent-cli', 'dumbagent-desktop'):
+    if next(p['version'] for p in packages if p['name'] == name) != sys.argv[3]:
+        sys.exit(f'{name} version does not match the built CLI')
 def git(*args):
     return subprocess.check_output(['git', *args], text=True).strip()
 manifest = dict(product='DumbAgent', profile='release', target='x86_64-unknown-linux-gnu',
-                version=next(p['version'] for p in packages if p['name']=='dumbagent-cli'),
+                version=sys.argv[3],
                 base_commit=git('rev-parse','HEAD'), uncommitted_changes=bool(git('status','--porcelain')),
                 runner=json.loads(pathlib.Path("target/release/runner/build.json").read_text()),
                 runner_bundled=True, runner_commit=sys.argv[2], models_bundled=False)

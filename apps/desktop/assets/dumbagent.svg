@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>DumbAgent</title>
+  <defs>
+    <linearGradient id="panel" x1="0" y1="0" x2=".85" y2="1">
+      <stop stop-color="#23394b"/>
+      <stop offset=".58" stop-color="#122431"/>
+      <stop offset="1" stop-color="#101622"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".18" y1="0" x2=".82" y2="1">
+      <stop stop-color="#668596"/>
+      <stop offset=".5" stop-color="#365463"/>
+      <stop offset="1" stop-color="#203043"/>
+    </linearGradient>
+    <linearGradient id="mint" x1=".2" y1="0" x2=".85" y2="1">
+      <stop stop-color="#a0ffe0"/>
+      <stop offset=".52" stop-color="#60edd1"/>
+      <stop offset="1" stop-color="#24c4ca"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="7" width="120" height="119" rx="29" fill="#09131e"/>
+  <rect x="5" y="4" width="118" height="117" rx="28" fill="url(#panel)" stroke="url(#rim)" stroke-width="2"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M31 29h33a34 34 0 0 1 0 68H31" stroke="url(#mint)" stroke-width="12"/>
+    <path d="m31 49 15 14-15 14" stroke="#f1fffc" stroke-width="10"/>
+    <path d="M58 77h13" stroke="#ffca78" stroke-width="9"/>
+  </g>
+</svg>

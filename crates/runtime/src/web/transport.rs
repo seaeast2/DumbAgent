@@ -217,13 +217,18 @@ async fn disabled_modes_denial_sensitive_inputs_and_worker_make_no_requests() ->
     ] {
         for (target, mode) in [
             (&offline, Mode::Edit),
-            (&rt, Mode::ReadOnly),
+            (&offline, Mode::ReadOnly),
             (&rt, Mode::Chat),
         ] {
             assert_ne!(direct(target, mode, &call, None).await?, Status::Success);
         }
         assert_eq!(
             direct(&rt, Mode::Edit, &call, Some(false)).await?,
+            Status::Denied
+        );
+        let decision = (call.name != "web_search_diagnose").then_some(false);
+        assert_eq!(
+            direct(&rt, Mode::ReadOnly, &call, decision).await?,
             Status::Denied
         );
         scheduler.add(
@@ -233,6 +238,19 @@ async fn disabled_modes_denial_sensitive_inputs_and_worker_make_no_requests() ->
             None,
             None,
         )?;
+    }
+    for blocked in [
+        call(
+            "create_file",
+            json!({"path":"probe.txt","content":"blocked"}),
+        ),
+        call("run_process", json!({"program":"echo","args":["blocked"]})),
+        call("web_cache_delete", json!({"url":URL})),
+    ] {
+        assert_eq!(
+            direct(&rt, Mode::ReadOnly, &blocked, None).await?,
+            Status::Denied
+        );
     }
     for blocked in [
         search("web_search", "private-project stack trace"),
@@ -335,7 +353,12 @@ async fn configured_loopback_only_accepts_approved_search_and_diagnostics() -> R
                 url.query_pairs().into_owned().collect::<Vec<_>>(),
                 [
                     ("q".to_owned(), QUERY.to_owned()),
-                    ("format".to_owned(), "json".to_owned())
+                    ("format".to_owned(), "json".to_owned()),
+                    ("language".to_owned(), "ko-KR".to_owned()),
+                    (
+                        "engines".to_owned(),
+                        "naver,google,duckduckgo,bing".to_owned()
+                    )
                 ]
             );
         });

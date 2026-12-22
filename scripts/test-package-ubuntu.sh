@@ -14,7 +14,13 @@ if [[ $name == *.deb ]]; then
     [[ $(realpath "$tmp/usr/bin/dumbagent") == "$root/dumbagent" ]]
     [[ -x "$tmp/usr/bin/dumbagent-desktop" ]]
     sh -n "$tmp/usr/bin/dumbagent-desktop"
-    desktop-file-validate "$tmp/usr/share/applications/dumbagent.desktop"
+    entry="$tmp/usr/share/applications/dumbagent.desktop"
+    desktop-file-validate "$entry"
+    grep -Fxq 'Icon=dumbagent' "$entry"
+    grep -Fxq 'StartupWMClass=dumbagent' "$entry"
+    icons="$tmp/usr/share/icons/hicolor"
+    cmp "$root/dumbagent.svg" "$icons/scalable/apps/dumbagent.svg"
+    [[ -s "$icons/128x128/apps/dumbagent.png" ]]
     [[ -z $(find "$root" -iname '*.gguf' -print -quit) ]]
 else
     root="$tmp/${name%.tar.gz}"
@@ -24,6 +30,14 @@ fi
 export DUMBAGENT_HOME="$tmp/새 데이터"
 workspace="$tmp/한글 프로젝트"
 mkdir "$workspace"
+version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$root/build.json")
+[[ $("$root/dumbagent" --version) == "dumbagent $version" ]]
+if [[ $name == *.deb ]]; then
+    deb_version=$(dpkg-deb -f "$archive" Version)
+    [[ ${deb_version#*:} == "$version+"* && $name == "dumbagent_${deb_version#*:}_"*.deb ]]
+else
+    [[ $name == "DumbAgent-$version-ubuntu-"*.tar.gz ]]
+fi
 "$root/runner/DumbRunner" doctor
 if result=$("$root/dumbagent" doctor --fast --workspace "$workspace" 2>&1); then
     echo 'Unexpected model found in model-free package' >&2
