@@ -1,0 +1,3 @@
+[submodule "third_party/DumbRunner"]
+	path = third_party/DumbRunner
+	url = https://github.com/seaeast2/DumbRunner.git

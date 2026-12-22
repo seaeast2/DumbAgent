@@ -7,3 +7,4 @@
 /scripts/evaluate/cases.json text eol=lf
 /infra/searxng/initialize.sh text eol=lf
 /infra/searxng/start-local-docker.sh text eol=lf
+/scripts/*.sh text eol=lf

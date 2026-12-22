@@ -14,4 +14,5 @@ tokio.workspace = true
 tokio-util.workspace = true
 reqwest.workspace = true
 
+[target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

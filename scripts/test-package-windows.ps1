@@ -20,6 +20,7 @@ $allowed = @('dumbagent.exe','dumbagent-desktop.exe','README.md','build.json','T
     'docs/dumbagent-development-plan.md','docs/implementation-status.md','docs/qwen35-9b-cpu.example.json',
     'docs/dumbagent-follow-up-development-plan.md','docs/follow-up-status.md','docs/m8-results.md',
     'docs/m9-results.md','docs/m10-results.md','docs/m12-web.md','docs/windows-package.md')
+$runnerFiles = @('runner/DumbRunner.exe','runner/configs/text.json','runner/runner-notices.txt')
 $files = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $entries = [IO.Compression.ZipFile]::OpenRead($zip)
 try {
@@ -27,6 +28,7 @@ try {
         $rel = $entry.FullName.Replace('\','/')
         if (!$rel.StartsWith("$name/",[StringComparison]::Ordinal)) { throw 'Invalid ZIP root' }
         $path = $rel.Substring($name.Length + 1)
+        if ($path -cin $runnerFiles -and $path -cnotin $allowed) { $allowed += $runnerFiles }
         # Earlier experimental archives predate the acceptance plan.
         if ($path -ceq 'docs/dumbagent-deferred-acceptance-plan.md' -and $path -cnotin $allowed) { $allowed += $path }
         if ($path -cmatch '^docs/[a-z0-9-]+-results\.md$' -and $path -cnotin $allowed) { $allowed += $path }
@@ -54,6 +56,13 @@ if ($manifest.target -ne 'x86_64-pc-windows-msvc' -or $manifest.release_accepted
     throw 'Unexpected architecture or acceptance status'
 }
 
+if ([bool]$manifest.runner_bundled -ne $files.Contains('runner/DumbRunner.exe')) {
+    throw 'Runner manifest mismatch'
+}
+if ($manifest.runner_bundled -and $manifest.runner_commit -cnotmatch '^[0-9a-f]{40,64}$') {
+    throw 'Missing runner revision'
+}
+
 function Invoke-PackageCli {
     $output = & "$folder/dumbagent.exe" @args
     if ($LASTEXITCODE) { throw "Packaged CLI failed on $($args[0]), exit $LASTEXITCODE" }
@@ -73,6 +82,14 @@ try {
     [void][IO.Directory]::CreateDirectory($workspace)
     'package_probe_v1' | Set-Content -LiteralPath "$workspace/테스트.txt" -Encoding utf8
     Invoke-PackageCli --help | Out-Null
+    if ($manifest.runner_bundled) {
+        & "$folder/runner/DumbRunner.exe" doctor
+        if ($LASTEXITCODE) { throw 'Packaged DumbRunner failed to start' }
+        $probe = & "$folder/dumbagent.exe" doctor --fast --workspace $workspace 2>&1
+        if ($LASTEXITCODE -eq 0 -or ($probe | Out-String) -notmatch 'qwen25-coder-7b') {
+            throw 'Expected the bundled server to report missing GGUF weights'
+        }
+    }
     $missingRunner = Join-Path $test '없는 러너.exe'
     $diagnosis = & "$folder/dumbagent.exe" doctor --fast --workspace $workspace --runner $missingRunner 2>&1
     if ($LASTEXITCODE -eq 0 -or ($diagnosis | Out-String) -notmatch 'DumbRunner|러너|실행 파일|runner') {

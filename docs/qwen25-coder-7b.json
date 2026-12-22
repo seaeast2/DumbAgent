@@ -1,0 +1,10 @@
+{
+  "text": {
+    "id": "qwen25-coder-7b",
+    "path": "../../models/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
+    "sha256": "46caa6175bbef0b12ffe552f702fb3949cb72c11acc29fdc935e10640b57f5a9",
+    "backend": "cpu",
+    "context": 8192
+  },
+  "threads": 6
+}

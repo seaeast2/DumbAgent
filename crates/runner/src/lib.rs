@@ -69,10 +69,32 @@ impl RunnerConfig {
 
 impl Default for RunnerConfig {
     fn default() -> Self {
-        let root = PathBuf::from(r"D:\Works\Cpp\DumbRunner");
+        // Only trust the installation directory. The project may contain arbitrary executables.
+        let root = std::env::current_exe()
+            .ok()
+            .and_then(|path| path.parent().map(|dir| dir.join("runner")))
+            .unwrap_or_default();
+        let (exe, config) = if root.is_absolute() {
+            (
+                root.join(format!("DumbRunner{}", std::env::consts::EXE_SUFFIX)),
+                root.join("configs/text.json"),
+            )
+        } else {
+            (PathBuf::new(), PathBuf::new())
+        };
+        #[cfg(windows)]
+        let (exe, config) = if !exe.is_file() && !config.is_file() {
+            let legacy = PathBuf::from(r"D:\Works\Cpp\DumbRunner");
+            (
+                legacy.join("build/media-cpu/DumbRunner.exe"),
+                legacy.join("configs/multimodal.json"),
+            )
+        } else {
+            (exe, config)
+        };
         Self {
-            exe: root.join("build/media-cpu/DumbRunner.exe"),
-            config: root.join("configs/multimodal.json"),
+            exe,
+            config,
             endpoint: None,
             model: None,
             profiles: BTreeMap::new(),

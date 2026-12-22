@@ -1,11 +1,14 @@
 //! A private view for direct user input. There is no bridge request, tool
 //! registration, session event, suggestion, saved history or automatic input.
+#[cfg(windows)]
 use crate::{
     Desktop, Pane,
     input::{Input, Submit},
     theme::*,
 };
+#[cfg(any(windows, test))]
 use anyhow::{Result, ensure};
+#[cfg(windows)]
 use gpui::{
     ClipboardItem, Context, Div, Entity, Focusable, ScrollHandle, Window, div, prelude::*, px,
 };
@@ -97,12 +100,14 @@ fn line_bytes(text: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+#[cfg(any(windows, test))]
 #[derive(Default)]
 struct Transcript {
     body: String,
     clipped: bool,
 }
 
+#[cfg(any(windows, test))]
 impl Transcript {
     fn append(&mut self, chunk: &str) {
         self.body.push_str(chunk);

@@ -1,10 +1,28 @@
 # DumbAgent
 
+## Ubuntu와 Windows 통합 패키지
+
+이 브랜치는 [DumbRunner](https://github.com/seaeast2/DumbRunner)를 `third_party/DumbRunner` 서브모듈에 고정한다. 새 패키지에는 CPU 텍스트 서버와 `runner/configs/text.json`이 들어 있다. 모델은 동봉하거나 자동으로 다운로드하지 않는다. 아래 R44 등 기존 ZIP은 종전 구성을 유지한다.
+
+1. 압축을 풀고 실행 파일 옆에 `models` 폴더를 만든다. Qwen2.5 Coder 7B Instruct Q4_K_M을 `models/qwen2.5-coder-7b-instruct-q4_k_m.gguf`로 놓는다. Linux에서는 기존 파일의 심볼릭 링크도 가능하다.
+2. 기본 설정의 SHA-256은 `46caa6175bbef0b12ffe552f702fb3949cb72c11acc29fdc935e10640b57f5a9`다. 다른 GGUF를 쓰려면 지원 아키텍처를 확인하고 별도 JSON의 `text.id`, `path`, `sha256`을 함께 변경해 설정 화면 또는 `--runner-config`로 지정한다. 상대 모델 경로는 JSON 위치를 기준으로 해석한다.
+3. Ubuntu에서는 아래 명령을 압축을 푼 폴더에서 실행한다. Windows에서는 `dumbagent-desktop.exe`를 실행한다. 기존 사용자 설정과 명시적인 CLI 경로는 보존된다. `--endpoint`로 연결하면 사용자가 관리하는 로컬 서버를 그대로 사용한다.
+
+```bash
+./dumbagent doctor --fast
+./dumbagent exec --chat-only '대한민국의 수도는 어디인가요? 도시 이름만 답하세요.'
+./dumbagent-desktop
+```
+
+`doctor --fast`는 등록과 파일 존재 여부를 확인한다. 실제 해시 검사와 추론은 첫 대화나 `doctor`에서 수행한다. Ubuntu 26.04 x86_64 빌드는 시스템 ICU 78, OpenSSL 3, xkbcommon, Fontconfig와 그래픽 드라이버에 의존한다. 다른 배포판에서는 소스 빌드를 권장한다.
+
+## 기존 Windows 실험판 기록
+
 [R44 Windows x64 실험판](docs/follow-up-status.md#r44-배포-후보)은 개발 PC의 독립 폴더에서 CLI와 숨은 GPUI 창, 데이터 이전·복구, CPU 대화와 읽기 전용 조사를 확인했습니다. 미커밋 변경을 포함한 서명 없는 빌드입니다. [새 PC 인수 절차](docs/dumbagent-deferred-acceptance-plan.md#m16-08)에서 해당 ZIP의 SHA-256을 확인할 수 있습니다.
 
 후속 개발판의 [구현 및 검증 현황](docs/follow-up-status.md)과 [심볼 탐색·다중 파일 편집·복구 안내](docs/m10-results.md)를 참고하세요. 정식 출시 조건은 [단계별 계획](docs/dumbagent-follow-up-development-plan.md)에 있습니다.
 
-현재 빌드는 **v0.1.0 실험판**입니다. ZIP에는 모델과 DumbRunner가 들어 있지 않습니다. CLI 대화에서 `/profile`로 등록된 모델 구성을 확인하고 `/profile edit`처럼 선택합니다. 진행 중인 승인은 취소되며 이전 결과와 다음 턴의 예산을 확인한 후 전환합니다. 데스크톱의 직접 셸은 사용자가 별도로 열어 한 줄씩 입력합니다.
+기존 **v0.1.0 실험판** ZIP에는 모델과 DumbRunner가 들어 있지 않습니다. CLI 대화에서 `/profile`로 등록된 모델 구성을 확인하고 `/profile edit`처럼 선택합니다. 진행 중인 승인은 취소되며 이전 결과와 다음 턴의 예산을 확인한 후 전환합니다. 데스크톱의 직접 셸은 사용자가 별도로 열어 한 줄씩 입력합니다.
 
 [R41 개발용 CLI](docs/m7-results.md#r41)는 로컬 Qwen3.5 0.8B로 공개 6/6, 심볼 조회 10/10, 편집 9/10, 신규 8/10을 기록했습니다. R39 ZIP에는 이 변경이 포함되지 않습니다.
 
@@ -14,11 +32,11 @@
 
 R12의 [도구 선택 비교](docs/m8-results.md)와 R13의 [승인 전 수정안 검사](docs/m7-results.md)는 [회귀 시험](docs/follow-up-status.md)에 포함합니다. 이전에 사용한 문제를 새 과제 성적에 합산하지 않습니다. 사용자 지정 검색 서버, 시험 계정 연동과 새 PC 시험은 [보류 항목 인수 계획](docs/dumbagent-deferred-acceptance-plan.md)에 정리했습니다.
 
-Windows에서 DumbRunner를 실행해 프로젝트와 개인 자료를 다루는 Rust 에이전트다. 데스크톱과 CLI가 같은 세션, 파일 도구, 실행 정책을 사용한다. 설계와 평가 기준은 [개발 계획](docs/dumbagent-development-plan.md), 실제 모델 성능과 확인한 범위는 [구현 및 검증 기록](docs/implementation-status.md)에 있다.
+Windows와 Ubuntu에서 DumbRunner를 실행해 프로젝트와 개인 자료를 다루는 Rust 에이전트다. 데스크톱과 CLI가 같은 세션, 파일 도구, 실행 정책을 사용한다. 설계와 평가 기준은 [개발 계획](docs/dumbagent-development-plan.md), 실제 모델 성능과 확인한 범위는 [구현 및 검증 기록](docs/implementation-status.md)에 있다.
 
 ## Windows ZIP으로 시작
 
-압축을 풀고 `dumbagent-desktop.exe`를 실행한다. 설정에서 작업할 폴더를 선택하고 DumbRunner 연결을 진단한다. 기본 실행 경로는 `D:\Works\Cpp\DumbRunner\build\media-cpu\DumbRunner.exe`다. 러너와 모델, 미디어 DLL은 별도로 준비한다. 다른 경로에 설치했다면 아래 연결 예시를 참고한다.
+압축을 풀고 `dumbagent-desktop.exe`를 실행한다. 설정에서 작업할 폴더를 선택하고 DumbRunner 연결을 진단한다. 기존 ZIP의 기본 실행 경로는 `D:\Works\Cpp\DumbRunner\build\media-cpu\DumbRunner.exe`다. 기존 ZIP에서는 러너와 모델, 미디어 DLL을 별도로 준비한다. 다른 경로에 설치했다면 아래 연결 예시를 참고한다.
 
 CLI를 사용하려면 압축을 푼 실행 파일 폴더에서 PowerShell을 열고 다음을 실행한다. 마지막 명령의 경로는 작업하려는 프로젝트로 바꾼다.
 
@@ -28,9 +46,46 @@ $agent = (Resolve-Path .\dumbagent.exe).Path
 & $agent chat --workspace 'D:\Works\Rust\DumbAgent' --read-only
 ```
 
-기본 0.8B 모델은 작은 Rust 프로젝트에서 정의 조회 10건과 편집 5건을 통과했다. [9B CPU 설정](docs/qwen35-9b-cpu.example.json)으로는 조회와 편집이 각각 10건 모두 통과했지만 한 문항에 약 95~572초가 걸렸다. 처음에는 읽기 전용 모드로 근거를 확인하고 편집할 때에는 변경 미리보기를 검토한다.
+기존 0.8B 모델은 작은 Rust 프로젝트에서 정의 조회 10건과 편집 5건을 통과했다. [9B CPU 설정](docs/qwen35-9b-cpu.example.json)으로는 조회와 편집이 각각 10건 모두 통과했지만 한 문항에 약 95~572초가 걸렸다. 처음에는 읽기 전용 모드로 근거를 확인하고 편집할 때에는 변경 미리보기를 검토한다.
 
 ## 소스에서 빌드
+
+[Ubuntu 통합 검증 기록](docs/ubuntu-runner-validation.md)
+
+### Ubuntu
+
+Ubuntu 26.04 x86_64에서 Rust 1.100.1로 CLI와 GPUI 데스크톱을 빌드했다. Rust 1.100 이상과 Cargo가 필요하다. 새 환경에서는 다음 패키지를 준비한다.
+
+```bash
+sudo apt install git curl cmake ninja-build libicu-dev libssl-dev python3 build-essential pkg-config libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan1
+```
+
+저장소 루트에서 실행한다. 데스크톱은 Wayland 또는 X11 세션과 Vulkan 드라이버가 필요하다.
+
+```bash
+git submodule update --init --recursive
+./scripts/build-ubuntu.sh
+./target/debug/dumbagent --help
+./target/debug/dumbagent-desktop --smoke-test
+./target/debug/dumbagent-desktop
+```
+
+통합 빌드는 CMake 3.24 이상으로 CPU 서버를 만들고 루프백 테스트를 실행한다. 최초 실행 시 서버용 헤더를 내려받아 SHA-256을 확인한다. Debug와 Release의 모델 위치는 각각 `target/debug/models/`, `target/release/models/`다. 빌드 시 기본 러너 설정을 다시 복사하므로 변경한 설정은 별도 경로에 보관한다.
+
+```bash
+./scripts/build-ubuntu.sh --release
+archive=$(./scripts/package-ubuntu.sh | tail -n 1)
+# 출력된 tar.gz와 같은 폴더에 .sha256을 둔다. 직접 만든 신뢰할 수 있는 패키지에서 실행한다.
+./scripts/test-package-ubuntu.sh "$archive" "$HOME/ai/models/qwen2.5-coder-7b-instruct-q4_k_m.gguf"
+```
+
+마지막 명령에서 `$archive`는 패키징 마지막 줄의 경로다. 모델 인수를 생략하면 가중치 없이 서버 기동과 누락 안내를 확인한다. 화면이 있으면 GPUI 검사도 진행한다. 배포본은 `target/package/release/`에 기록한다. `build.json`에서 두 저장소의 커밋을 확인할 수 있다.
+
+Cargo만 사용하면 Rust 앱을 개별 빌드한다. 개발 패키지가 모두 있으면 `cargo build --locked --workspace`도 가능하다. 스크립트는 Fontconfig와 xkbcommon의 런타임 라이브러리만 있는 경우에도 동적 로딩과 `.local/ubuntu-lib/` 링크를 사용해 빌드한다. CLI만 필요하면 `cargo build --locked -p dumbagent-cli`를 사용한다.
+
+`--smoke-test`는 임시 프로젝트에서 창과 입력, 세션 전환을 검사하고 종료한다. 검사에는 모델이 필요 없다. 아래 Windows 전용 콘솔과 데스크톱 조작 기능은 Ubuntu에서 지원하지 않는다.
+
+### Windows
 
 Rust 1.100.1 MSVC, Visual Studio C++ 빌드 도구와 Windows SDK를 기준으로 개발한다. [GPUI의 Windows 설정](https://gpui.rs/docs/platforms/windows/)에 따라 Direct3D 11 드라이버와 릴리스용 `fxc.exe`를 준비한다. CLI만 빌드하면 GPUI 의존성을 컴파일하지 않는다.
 
@@ -42,7 +97,9 @@ $agent = '.\target\debug\dumbagent.exe'
 & .\target\debug\dumbagent-desktop.exe
 ```
 
-DumbRunner 설치와 모델 준비는 별도다. `-Server` 또는 `-Multimodal` 빌드를 사용한다. 앱은 모델을 다운로드하지 않는다. 처음에는 CPU 빌드를 사용하고, 동일한 설정으로 CUDA 빌드도 선택할 수 있다. 멀티모달 DLL은 실행 파일 옆에 둔다.
+PowerShell 7.2 이상에서 `git submodule update --init --recursive` 후 `./scripts/package-windows.ps1 -Window`로 CMake와 Cargo 통합 빌드, ZIP 생성 및 검사를 실행한다. `-Offline`은 서브모듈과 Cargo 의존성 및 서버 헤더가 미리 준비된 경우에 사용한다.
+
+Cargo만 사용하는 개발 빌드에서는 DumbRunner 설치와 모델 준비가 별도다. `-Server` 또는 `-Multimodal` 빌드를 사용한다. 앱은 모델을 다운로드하지 않는다. 처음에는 CPU 빌드를 사용하고, 동일한 설정으로 CUDA 빌드도 선택할 수 있다. 멀티모달 DLL은 실행 파일 옆에 둔다.
 
 ## 연결과 첫 대화
 

@@ -22,7 +22,14 @@ impl Settings {
             worker: None,
             review: None,
             attach: runner.endpoint.is_some(),
-            exe: field(runner.exe.display().to_string(), "DumbRunner.exe"),
+            exe: field(
+                runner.exe.display().to_string(),
+                if cfg!(windows) {
+                    "DumbRunner.exe"
+                } else {
+                    "DumbRunner"
+                },
+            ),
             file: field(
                 runner.config.display().to_string(),
                 "서버 모델 설정 파일 (.json)",

@@ -47,6 +47,25 @@ function Write-PackageNotices($Packages, [string] $Path) {
 
 Push-Location -LiteralPath $root
 try {
+    $runner = Join-Path $root 'third_party/DumbRunner'
+    if (!(Test-Path -LiteralPath "$runner/CMakeLists.txt")) {
+        if ($Offline) { throw 'Initialize third_party/DumbRunner before offline packaging' }
+        & git submodule update --init -- third_party/DumbRunner
+        if ($LASTEXITCODE) { throw 'DumbRunner checkout failed' }
+    }
+    $pinned = & git rev-parse ':third_party/DumbRunner'
+    if ($LASTEXITCODE) { throw 'Missing DumbRunner gitlink' }
+    $runnerCommit = & git -C $runner rev-parse HEAD
+    if ($LASTEXITCODE -or $runnerCommit -cne $pinned) { throw 'DumbRunner revision mismatch' }
+    $runnerChanges = & git -C $runner status --porcelain
+    if ($LASTEXITCODE -or $runnerChanges) { throw 'DumbRunner checkout must be clean' }
+    if ($Offline -and (!(Test-Path "$runner/.tools/include/json.hpp") -or !(Test-Path "$runner/.tools/include/httplib.h"))) {
+        throw 'Prepare the DumbRunner headers before offline packaging'
+    }
+    & "$runner/scripts/setup-multimodal.ps1" -HeadersOnly
+    & "$runner/scripts/build.ps1" -Server -Jobs $Jobs
+    $runnerExe = Join-Path $runner 'build/ninja-cpu-server/DumbRunner.exe'
+    Assert-PackageArchitecture $runnerExe
     $target = 'x86_64-pc-windows-msvc'
     $metadataArgs = @('metadata','--locked','--format-version','1','--filter-platform',$target)
     if ($Offline) { $metadataArgs += '--offline' }
@@ -78,6 +97,10 @@ try {
         Assert-PackageArchitecture $binary
         Copy-Item -LiteralPath $binary -Destination $destination
     }
+    [void][IO.Directory]::CreateDirectory("$destination/runner/configs")
+    Copy-Item -LiteralPath $runnerExe -Destination "$destination/runner/DumbRunner.exe"
+    Copy-Item -LiteralPath 'docs/qwen25-coder-7b.json' -Destination "$destination/runner/configs/text.json"
+    Copy-Item -LiteralPath 'docs/runner-notices.txt' -Destination "$destination/runner/"
     Copy-Item -LiteralPath 'README.md' -Destination $destination
     foreach ($file in @('docs/dumbagent-development-plan.md','docs/dumbagent-follow-up-development-plan.md',
         'docs/dumbagent-deferred-acceptance-plan.md',
@@ -111,7 +134,9 @@ try {
         distribution = 'experimental'
         release_accepted = $false
         signed_by_this_build = $false
-        runner_bundled = $false
+        runner_bundled = $true
+        runner_commit = $runnerCommit
+        models_bundled = $false
         runner_compatibility = 'docs/m8-results.md'
         guide = 'docs/windows-package.md'
     } | ConvertTo-Json | Set-Content -LiteralPath "$destination/build.json" -Encoding utf8

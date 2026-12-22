@@ -335,3 +335,18 @@ async fn real_runner_start_attach_diagnose_and_shutdown() {
     owner.shutdown().await;
     assert!(client.get(url).send().await.is_err());
 }
+
+#[test]
+fn explicit_runner_paths_and_attach_mode_override_package_defaults() {
+    let cfg: RunnerConfig = serde_json::from_value(json!({
+        "exe": "/custom/server",
+        "config": "/custom/settings.json",
+        "endpoint": "http://127.0.0.1:1234",
+        "profiles": {"chat": {"exe": "/other/server"}}
+    }))
+    .unwrap();
+    let selected = cfg.for_task("chat");
+    assert_eq!(selected.exe, PathBuf::from("/custom/server"));
+    assert_eq!(selected.config, PathBuf::from("/custom/settings.json"));
+    assert_eq!(selected.endpoint.as_deref(), Some("http://127.0.0.1:1234"));
+}
