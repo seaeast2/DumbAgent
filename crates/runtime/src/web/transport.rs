@@ -2,6 +2,7 @@
 //! address validation, request construction and response handling in the test.
 //! Tokio current-thread tests share probes with Agent's separately spawned turn.
 //! No scripted reply, missing probe or thread change can fall back to the network.
+mod loop_tests;
 mod model_tests;
 mod runner_tests;
 

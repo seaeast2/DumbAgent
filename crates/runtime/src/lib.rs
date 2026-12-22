@@ -8,6 +8,7 @@ pub mod diagnostics;
 mod extensions;
 mod guidance;
 mod import;
+pub mod photos;
 pub use import::AttachmentReview;
 mod worktree;
 pub use desktop_actions::ActionPolicy;
@@ -56,6 +57,9 @@ pub struct Config {
     pub workspace: PathBuf,
     pub data_dir: PathBuf,
     pub web: bool,
+    pub agent_loop: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rich_content: bool,
     pub web_cache_days: u16,
     pub search_endpoint: Option<String>,
     pub claude_md: bool,
@@ -92,6 +96,8 @@ impl Default for Config {
             workspace: env::current_dir().unwrap_or_default(),
             data_dir: home(),
             web: false,
+            agent_loop: false,
+            rich_content: false,
             web_cache_days: 0,
             search_endpoint: None,
             claude_md: false,
@@ -312,6 +318,34 @@ impl Runtime {
         prompt: String,
         mode: Mode,
     ) -> Result<AgentHandle> {
+        self.start_with_photos(session, prompt, mode, Vec::new(), false)
+            .await
+    }
+    pub async fn start_with_photos(
+        &self,
+        session: Option<String>,
+        prompt: String,
+        mode: Mode,
+        photos: Vec<agent_core::Photo>,
+        gallery_only: bool,
+    ) -> Result<AgentHandle> {
+        ensure!(
+            self.config.rich_content || (photos.is_empty() && !gallery_only),
+            "사진 표시가 꺼져 있습니다."
+        );
+        ensure!(
+            photos.len() <= 8 && (!gallery_only || !photos.is_empty()),
+            "사진은 한 번에 1~8장까지 선택하세요."
+        );
+        ensure!(
+            photos
+                .iter()
+                .filter_map(|p| p.bytes.as_ref())
+                .map(|b| b.len())
+                .sum::<usize>()
+                <= 32 * 1024 * 1024,
+            "한 번에 32 MiB까지 선택하세요."
+        );
         if let Some(key) = session.as_ref() {
             let found = self
                 .sessions()?
@@ -323,9 +357,29 @@ impl Runtime {
                 "다른 프로젝트의 세션입니다"
             );
         }
-        self.prepare_agent(&prompt, mode)
-            .await?
-            .start(session, prompt, mode)
+        let agent = if gallery_only {
+            Agent {
+                model: Arc::new(Direct),
+                tools: Arc::new(extensions::Tools(self.clone())),
+                store: self.store.clone(),
+                workspace: self.config.workspace.clone(),
+                instructions: String::new(),
+                limits: Limits::default(),
+            }
+        } else {
+            self.prepare_agent(&prompt, mode).await?
+        };
+        agent.start_presented(
+            session,
+            prompt,
+            mode,
+            self.config.agent_loop,
+            agent_core::DisplayOptions {
+                enabled: self.config.rich_content,
+                photos,
+                gallery_only,
+            },
+        )
     }
 
     // A worker can wait for model startup without holding the schedule

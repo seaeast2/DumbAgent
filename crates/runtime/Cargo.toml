@@ -10,6 +10,7 @@ pdf-text = ["dep:flate2"]
 web-audit = []
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 flate2 = { version = "1", optional = true }
 agent-core.workspace = true
 dumbagent-runner.workspace = true

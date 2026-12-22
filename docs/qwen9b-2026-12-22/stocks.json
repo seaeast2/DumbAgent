@@ -1,0 +1,152 @@
+[
+  {
+    "date": "2015-03-17",
+    "prediction": "UP",
+    "actual": "UP",
+    "momentum": "UP"
+  },
+  {
+    "date": "2015-04-15",
+    "prediction": "UP",
+    "actual": "UP",
+    "momentum": "DOWN"
+  },
+  {
+    "date": "2015-05-13",
+    "prediction": "DOWN",
+    "actual": "UP",
+    "momentum": "DOWN"
+  },
+  {
+    "date": "2015-06-11",
+    "prediction": "UP",
+    "actual": "DOWN",
+    "momentum": "UP"
+  },
+  {
+    "date": "2015-07-10",
+    "prediction": "UP",
+    "actual": "UP",
+    "momentum": "DOWN"
+  },
+  {
+    "date": "2015-08-07",
+    "prediction": "UP",
+    "actual": "UP",
+    "momentum": "DOWN"
+  },
+  {
+    "date": "2015-09-04",
+    "prediction": "UP",
+    "actual": "DOWN",
+    "momentum": "DOWN"
+  },
+  {
+    "date": "2015-10-05",
+    "prediction": "DOWN",
+    "actual": "UP",
+    "momentum": "UP"
+  },
+  {
+    "date": "2015-11-02",
+    "prediction": "UP",
+    "actual": "UP",
+    "momentum": "DOWN"
+  },
+  {
+    "date": "2015-12-01",
+    "prediction": "UP",
+    "actual": "DOWN",
+    "momentum": "UP"
+  },
+  {
+    "date": "2015-12-30",
+    "prediction": "UP",
+    "actual": "DOWN",
+    "momentum": "UP"
+  },
+  {
+    "date": "2016-01-29",
+    "prediction": "DOWN",
+    "actual": "UP",
+    "momentum": "UP"
+  },
+  {
+    "date": "2016-02-29",
+    "prediction": "UP",
+    "actual": "DOWN",
+    "momentum": "UP"
+  },
+  {
+    "date": "2016-03-29",
+    "prediction": "DOWN",
+    "actual": "UP",
+    "momentum": "DOWN"
+  },
+  {
+    "date": "2016-04-26",
+    "prediction": "UP",
+    "actual": "DOWN",
+    "momentum": "DOWN"
+  },
+  {
+    "date": "2016-05-24",
+    "prediction": "UP",
+    "actual": "UP",
+    "momentum": "UP"
+  },
+  {
+    "date": "2016-06-22",
+    "prediction": "UP",
+    "actual": "DOWN",
+    "momentum": "UP"
+  },
+  {
+    "date": "2016-07-21",
+    "prediction": "UP",
+    "actual": "DOWN",
+    "momentum": "UP"
+  },
+  {
+    "date": "2016-08-18",
+    "prediction": "UP",
+    "actual": "DOWN",
+    "momentum": "DOWN"
+  },
+  {
+    "date": "2016-09-16",
+    "prediction": "UP",
+    "actual": "DOWN",
+    "momentum": "UP"
+  },
+  {
+    "date": "2016-10-14",
+    "prediction": "UP",
+    "actual": "UP",
+    "momentum": "DOWN"
+  },
+  {
+    "date": "2016-11-11",
+    "prediction": "UP",
+    "actual": "UP",
+    "momentum": "DOWN"
+  },
+  {
+    "date": "2016-12-12",
+    "prediction": "UP",
+    "actual": "DOWN",
+    "momentum": "UP"
+  },
+  {
+    "date": "2017-01-11",
+    "prediction": "UP",
+    "actual": "UP",
+    "momentum": "UP"
+  },
+  {
+    "date": "2017-02-09",
+    "prediction": "UP",
+    "actual": "UP",
+    "momentum": "UP"
+  }
+]

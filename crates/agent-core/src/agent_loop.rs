@@ -1,0 +1,281 @@
+//! Per-turn recovery. Observations are data, never authorization.
+use crate::{ModelReply, ModelRequest, ToolCall, ToolResult, prompt, sensitive};
+use anyhow::{Result, ensure};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+pub(crate) const MAX_SEARCHES: usize = 3;
+pub(crate) const MAX_PAGES: usize = 3;
+pub(crate) const MAX_DECISIONS: usize = 10;
+
+// Attach as anyhow context at the adapter boundary. Never infer policy from
+// arbitrary stderr, web content or a model-supplied error string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolFailure {
+    InvalidArgs,
+    Unsupported,
+    Undefined,
+    Timeout,
+    Unavailable,
+}
+impl std::fmt::Display for ToolFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidArgs => "invalid_args",
+            Self::Unsupported => "unsupported",
+            Self::Undefined => "undefined",
+            Self::Timeout => "timeout",
+            Self::Unavailable => "unavailable",
+        })
+    }
+}
+
+pub(crate) fn classify(name: &str, result: &ToolResult, failure: Option<ToolFailure>) -> String {
+    if !result.success {
+        return failure.map_or_else(|| "failed".into(), |f| f.to_string());
+    }
+    if result.truncated {
+        return "truncated".into();
+    }
+    match name {
+        "web_search" => match serde_json::from_str::<Value>(&result.output)
+            .ok()
+            .and_then(|v| v["content"].as_array().map(Vec::len))
+        {
+            Some(0) => "empty",
+            None => "no_evidence",
+            _ => "success",
+        },
+        "research_report" if !prompt::has_verified_web_quotes(&result.output) => "no_evidence",
+        _ if result.output.trim().is_empty() => "empty",
+        _ => "success",
+    }
+    .into()
+}
+
+pub(crate) fn next(status: &str) -> &'static str {
+    match status {
+        "unsupported" => {
+            "도구 지원 범위 밖이다. 다른 허용 도구나 직접 풀이를 선택하고 직접 계산한 경우 이를 밝혀라."
+        }
+        "undefined" => {
+            "수학적으로 정의되지 않는 연산이다. 임의의 값을 만들지 말고 이유를 설명하라."
+        }
+        "invalid_args" => "입력 형식을 확인하고 인자를 고쳐라. 필요한 정보가 없으면 질문하라.",
+        "success" => {
+            "목표 충족 여부를 확인하라. 정확한 수치와 근거를 보존하고 부족한 부분만 추가로 확인하라."
+        }
+        _ => {
+            "결과가 불충분하다. 같은 호출을 반복하지 말고 허용된 다른 방법을 선택하거나 한계를 밝혀라."
+        }
+    }
+}
+
+pub(crate) fn normalize(s: &str) -> String {
+    s.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+pub(crate) fn search_forbidden(task: &str) -> bool {
+    let flat = normalize(task).replace(' ', "");
+    [
+        "검색하지",
+        "검색은금지",
+        "검색금지",
+        "검색없이",
+        "웹사용금지",
+        "donotsearch",
+        "don'tsearch",
+        "withoutsearch",
+        "nowebsearch",
+    ]
+    .iter()
+    .any(|p| flat.contains(p))
+}
+
+pub(crate) fn repeat_allowed(task: &str) -> bool {
+    let flat = normalize(task).replace(' ', "");
+    !search_forbidden(task)
+        && prompt::literal_web_query(task).is_none()
+        && ![
+            "한번만검색",
+            "검색은한번",
+            "검색한번만",
+            "searchonlyonce",
+            "searchonce",
+            "그대로검색",
+            "exactsearchquery",
+        ]
+        .iter()
+        .any(|p| flat.contains(p))
+}
+
+pub(crate) fn requires_evidence(task: &str) -> bool {
+    let flat = normalize(task).replace(' ', "");
+    [
+        "출처",
+        "인용",
+        "원문",
+        "근거",
+        "최신",
+        "현재",
+        "실시간",
+        "검증",
+        "source",
+        "citation",
+        "current",
+        "latest",
+        "today",
+    ]
+    .iter()
+    .any(|p| flat.contains(p))
+}
+
+pub(crate) fn count(items: &[Value], name: &str) -> usize {
+    items.iter().filter(|v| v["name"] == name).count()
+}
+
+#[derive(Default)]
+pub(crate) struct State {
+    pub enabled: bool,
+    pub automatic: bool,
+    decisions: usize,
+    pub insufficient: bool,
+    pub retry: Option<ToolCall>,
+    pub unverified: bool,
+    pub exhausted: bool,
+    pub stable: bool,
+}
+
+impl State {
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            ..Default::default()
+        }
+    }
+    pub fn charge_decision(&mut self) -> Result<()> {
+        if self.decisions >= MAX_DECISIONS {
+            return Err(Budget.into());
+        }
+        self.decisions += 1;
+        Ok(())
+    }
+
+    // No history, workspace, draft, tool output, source, session prefix or
+    // free-form correction text may enter this request.
+    pub fn request(&self, task: &str, items: &[Value], can_search: bool) -> ModelRequest {
+        if !can_search {
+            // Independent local answer. Failed search terms can reinforce
+            // the very premise that needs correcting.
+            return ModelRequest{
+                system:r#"질문에 잘못된 전제가 있으면 바로잡고 정확하게 답하라. JSON {"answer":"한국어 답변","topic":"학문 분야"}. topic은 history, culture, geography, science, health, finance, law, safety, current, other 중 하나다. 최신 정보나 검증 요구는 current, 모르면 other. 링크는 쓰지 않는다."#.into(),
+                user:task.into(),json:true,max_tokens:256,..Default::default()
+            };
+        }
+        let tried: Vec<_> = items
+            .iter()
+            .filter(|v| v["name"] == "web_search")
+            .map(|v| json!({"query":v["args"]["query"],"status":v["status"]}))
+            .collect();
+        let reason = if self.insufficient {
+            "no_evidence"
+        } else {
+            items
+                .last()
+                .and_then(|v| v["status"].as_str())
+                .unwrap_or("failed")
+        };
+        let system = r#"공개 자료를 다시 찾기 위한 검색어를 작성한다. tried는 이미 실패한 검색어 목록이다. task에서 가정된 관계와 수식어를 제거하고 조사할 핵심 대상의 이름만 한두 단어로 추출하라. 대상 이름만 이미 시도했다면 확인할 속성을 추가하라. 전제가 틀려도 검색을 계속한다. 출력은 {"query":"핵심 대상"} 하나. 개인정보나 비공개 자료가 필요할 때만 {"stop":true}."#;
+        ModelRequest {
+            system: system.into(),
+            user: json!({"task":task,"tried":tried,"reason":reason}).to_string(),
+            json: true,
+            max_tokens: 96,
+            ..Default::default()
+        }
+    }
+
+    pub fn decide(
+        &mut self,
+        reply: &ModelReply,
+        items: &[Value],
+        can_search: bool,
+    ) -> Result<Option<prompt::Action>> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Decision {
+            query: Option<String>,
+            stop: Option<bool>,
+            topic: Option<String>,
+            answer: Option<String>,
+        }
+        ensure!(reply.finish_reason == "stop", "재계획 응답이 잘렸습니다");
+        let d: Decision = serde_json::from_str(&reply.text)?;
+        if can_search && let Some(q) = d.query {
+            let query = q.trim();
+            ensure!(
+                d.stop.is_none()
+                    && d.answer.is_none()
+                    && d.topic.is_none()
+                    && !query.is_empty()
+                    && query.len() <= 512
+                    && !sensitive(query),
+                "재검색 형식 오류"
+            );
+            if !items.iter().any(|o| {
+                o["name"] == "web_search"
+                    && o["args"]["query"]
+                        .as_str()
+                        .is_some_and(|old| normalize(old) == normalize(query))
+            }) {
+                let name = "web_search".to_owned();
+                let args = json!({"query":query});
+                self.retry = Some(ToolCall {
+                    name: name.clone(),
+                    args: args.clone(),
+                });
+                self.insufficient = false;
+                return Ok(Some(prompt::Action::Tool { name, args }));
+            }
+            self.exhausted = true;
+            return Ok(None);
+        } else if self.stable
+            && !can_search
+            && d.query.is_none()
+            && matches!(
+                d.topic.as_deref(),
+                Some("history" | "culture" | "geography" | "science")
+            )
+            && d.stop.is_none()
+            && let Some(answer) = d.answer
+            && !sensitive(&answer)
+            && !answer.contains("](")
+        {
+            let mut local = reply.clone();
+            local.text = answer;
+            let prompt::Action::Final { text } = prompt::parse_web_answer(&local, &[])? else {
+                unreachable!()
+            };
+            self.unverified = true;
+            return Ok(Some(prompt::Action::Final {
+                text: format!("웹 미확인 · 모델 자체 답변\n{text}"),
+            }));
+        }
+        self.unverified = true;
+        Ok(Some(prompt::Action::Final {
+            text: "웹 미확인 · 원문 근거를 확보하지 못해 답을 확정할 수 없습니다.".into(),
+        }))
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Budget;
+impl std::fmt::Display for Budget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("agent loop budget exhausted")
+    }
+}
+impl std::error::Error for Budget {}

@@ -92,6 +92,14 @@ pub enum Request {
     Delete(String),
     Refresh,
     Restore(String),
+    PhotoTurn {
+        session: Option<String>,
+        prompt: String,
+        mode: Mode,
+        files: Vec<std::path::PathBuf>,
+        persist: bool,
+        gallery_only: bool,
+    },
     Turn {
         session: Option<String>,
         prompt: String,
@@ -103,7 +111,7 @@ pub enum Update {
     Worker(Box<crate::worker::Report>),
     Exported(String),
     Schedule(Snapshot),
-    Opened(Box<Config>),
+    Opened(Box<Config>, dumbagent_runtime::photos::PhotoReader),
     Specs(Vec<ToolSpec>),
     Export(String),
     Deleted,
@@ -304,11 +312,12 @@ async fn process(
         let desktop_stop = next.desktop_stop();
         let specs = next.specs();
         let info = next.model_info();
+        let reader = next.photo_reader();
         if let Some(old) = active.replace(next) {
             old.shutdown().await;
         }
         send(Update::Specs(specs)).await?;
-        send(Update::Opened(config)).await?;
+        send(Update::Opened(config, reader)).await?;
         send(Update::DesktopStop(desktop_stop)).await?;
         if let Some(error) = registration {
             send(Update::Failed(error.to_string())).await?;
@@ -327,6 +336,66 @@ async fn process(
     let runtime = active
         .as_ref()
         .context("먼저 설정에서 프로젝트와 러너를 지정하세요.")?;
+    let mut photos = vec![];
+    let mut gallery_only = false;
+    let request = if let Request::PhotoTurn {
+        session,
+        prompt,
+        mode,
+        files,
+        persist,
+        gallery_only: offline,
+    } = request
+    {
+        anyhow::ensure!(
+            (1..=8).contains(&files.len()),
+            "사진은 한 번에 1~8장까지 선택하세요."
+        );
+        gallery_only = offline;
+        let rt = runtime.clone();
+        let cancel = token.clone();
+        photos = tokio::task::spawn_blocking(move || -> Result<Vec<agent_core::Photo>> {
+            let mut selected = Vec::new();
+            let mut total = 0;
+            for path in files {
+                anyhow::ensure!(!cancel.is_cancelled(), "사진 선택을 취소했습니다.");
+                match rt.select_photo(&path, persist) {
+                    Ok(photo) => {
+                        total += photo.bytes.as_ref().map_or(0, |b| b.len());
+                        anyhow::ensure!(
+                            total <= 32 * 1024 * 1024,
+                            "한 번에 32 MiB까지 선택하세요."
+                        );
+                        selected.push(photo);
+                    }
+                    Err(error) if offline => {
+                        // Keep valid siblings visible. No rejected path or payload
+                        // is sent to the model, stored or retried automatically.
+                        selected.push(agent_core::Photo {
+                            name: format!(
+                                "{}번째 사진 · {}",
+                                selected.len() + 1,
+                                agent_core::redact(&error.to_string())
+                            ),
+                            sha256: String::new(),
+                            persist: false,
+                            bytes: None,
+                        });
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(selected)
+        })
+        .await??;
+        Request::Turn {
+            session,
+            prompt,
+            mode,
+        }
+    } else {
+        request
+    };
     match request {
         Request::Worker(action) => {
             if !token.is_cancelled() {
@@ -338,7 +407,7 @@ async fn process(
             send(Update::Schedule(schedule(runtime.config.clone(), request)?)).await?;
             send(Update::Sessions(runtime.sessions()?)).await?;
         }
-        Request::Open { .. } | Request::Configure(..) => unreachable!(),
+        Request::Open { .. } | Request::Configure(..) | Request::PhotoTurn { .. } => unreachable!(),
         Request::Earlier(id, before) => {
             let events = runtime.history_heads(&id, Some(before), PAGE)?;
             send(Update::Earlier(id, before, events)).await?;
@@ -467,7 +536,7 @@ async fn process(
                 biased;
                 _ = events.tx.closed() => anyhow::bail!("창이 닫혔습니다."),
                 _ = token.cancelled() => anyhow::bail!("시작을 취소했습니다."),
-                started = runtime.start(session, prompt, mode) => started?,
+                started = runtime.start_with_photos(session, prompt, mode,photos,gallery_only) => started?,
             };
             let delivery = forward_turn(runtime, cursor, &events.tx, &mut handle, new, token);
             if let Err(error) = events.while_open(delivery).await {
@@ -673,7 +742,7 @@ mod tests {
         let mut failed = false;
         loop {
             match tokio::time::timeout(Duration::from_secs(10), updates.recv()).await? {
-                Some(Update::Opened(_)) => anyhow::bail!("실패한 설정이 적용되었습니다."),
+                Some(Update::Opened(..)) => anyhow::bail!("실패한 설정이 적용되었습니다."),
                 Some(Update::Failed(_)) => failed = true,
                 Some(Update::Idle) | None => break,
                 _ => {}

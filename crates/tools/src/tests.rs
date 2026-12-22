@@ -1102,3 +1102,58 @@ async fn cancellation_releases_parent_and_descendant_locks_before_returning() ->
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn calculator_is_read_only_and_keeps_decimal_precision() -> Result<()> {
+    let (_dir, tools) = fixture();
+    let spec = tools
+        .specs()
+        .into_iter()
+        .find(|s| s.name == "calculator")
+        .unwrap();
+    assert_eq!(spec.risk, Risk::Read);
+    for (expr, expected) in [
+        ("80000 * (1 - 15%) * 1.10 / 4", "18700"),
+        ("3×1200+2×2300", "8200"),
+        ("0.1 + 0.2", "0.3"),
+        ("-1 ÷ (2 * 100)", "-0.005"),
+        ("(1 / 3) * 3", "1"),
+        ("2 / 6", "1/3"),
+        ("9007199254740992 + 1", "9007199254740993"),
+        ("1 - -2 * .5", "2"),
+    ] {
+        let args = json!({"expression":expr});
+        spec.validate_args(&args)?;
+        assert_eq!(invoke(&tools, "calculator", args).await?.output, expected);
+    }
+    for args in [
+        json!({}),
+        json!({"expression":0}),
+        json!({"expression":"1","x":1}),
+        json!({"expression":"1".repeat(257)}),
+    ] {
+        assert!(spec.validate_args(&args).is_err());
+    }
+    for expr in [
+        "",
+        "1/(2-2)",
+        "1; exit",
+        "NaN",
+        "(1",
+        "2 3",
+        "0.1.2",
+        ".",
+        "1 +",
+        "1%%",
+        &"(".repeat(32),
+        &"1".repeat(257),
+    ] {
+        assert!(
+            invoke(&tools, "calculator", json!({"expression":expr}))
+                .await
+                .is_err(),
+            "{expr}"
+        );
+    }
+    Ok(())
+}

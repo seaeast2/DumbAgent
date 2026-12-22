@@ -575,6 +575,21 @@ impl Desktop {
                 row()
                     .child(icon(ATTACH, 14., MINT))
                     .child(label(path.clone()).truncate().flex_1())
+                    .when(
+                        self.config.rich_content && crate::rich::supported(path) && !self.busy(),
+                        |r| {
+                            r.child(button("offline-view", "보기").on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    if let Some(path) = &this.attachment {
+                                        this.choose_photos(
+                                            vec![this.config.workspace.join(path)],
+                                            cx,
+                                        );
+                                    }
+                                },
+                            )))
+                        },
+                    )
                     .when_some(
                         crate::media_action(path)
                             .filter(|_| self.mode != Mode::Chat && !self.busy()),
@@ -592,6 +607,9 @@ impl Desktop {
                     )),
             );
         }
+        if self.config.rich_content && !self.rich.files.is_empty() {
+            input = input.child(self.photo_selection(cx));
+        }
         let controls = row()
             .justify_between()
             .gap(px(4.))
@@ -606,6 +624,11 @@ impl Desktop {
                                 this.pick(Pick::Attachment, window, cx)
                             })),
                     )
+                    .when(self.config.rich_content, |r| {
+                        r.child(button("choose-photos", "사진").on_click(
+                            cx.listener(|this, _, window, cx| this.pick(Pick::Photos, window, cx)),
+                        ))
+                    })
                     .child(modes),
             )
             .child(
@@ -621,18 +644,21 @@ impl Desktop {
                                 .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
                         )
                     })
-                    .when(!self.busy() || self.control.is_some(), |r| {
-                        r.child(
-                            primary("send", "")
-                                .size(px(31.))
-                                .px(px(0.))
-                                .rounded(px(10.))
-                                .child(icon(UP, 19., RAIL))
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.submit(window, cx)),
-                                ),
-                        )
-                    }),
+                    .when(
+                        self.rich.files.is_empty() && (!self.busy() || self.control.is_some()),
+                        |r| {
+                            r.child(
+                                primary("send", "")
+                                    .size(px(31.))
+                                    .px(px(0.))
+                                    .rounded(px(10.))
+                                    .child(icon(UP, 19., RAIL))
+                                    .on_click(
+                                        cx.listener(|this, _, window, cx| this.submit(window, cx)),
+                                    ),
+                            )
+                        },
+                    ),
             );
         composer = composer
             .child(input.child(self.composer.clone()).child(controls))
@@ -696,6 +722,10 @@ impl Render for Desktop {
         if let Some(manual) = &self.manual {
             return self.manual_panel(manual, cx);
         }
+        self.rich.release(window);
+        if self.rich.viewer.is_some() {
+            return self.photo_viewer(cx);
+        }
         let panel = self.setup.is_none() && self.agenda.is_none() && self.pane != Pane::Closed;
         let width = window.viewport_size().width;
         let narrow = width < px(if panel { 1100. } else { 780. });
@@ -757,6 +787,8 @@ impl Render for Desktop {
                 }
                 if let [path] = paths.0.as_slice() {
                     this.apply_path(Pick::Attachment, path.clone(), window, cx);
+                } else if this.config.rich_content {
+                    this.choose_photos(paths.0.to_vec(), cx);
                 } else {
                     this.message = Some(("한 번에 파일 하나를 첨부하세요.".into(), true));
                     cx.notify();

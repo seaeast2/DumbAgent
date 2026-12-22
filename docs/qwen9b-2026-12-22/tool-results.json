@@ -1,0 +1,448 @@
+{
+  "json": [
+    {
+      "session_id": "56a0fdb2-e757-4a91-bdd2-5fbad5466291",
+      "type": "turn_started",
+      "prompt": "JSON 객체만 반환해라. 주문번호 0051, 품목 사과 3개 개당 1200원, 배 2개 개당 2300원. 키는 id(문자열), count(총수량), total(원)만 사용."
+    },
+    {
+      "session_id": "56a0fdb2-e757-4a91-bdd2-5fbad5466291",
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "session_id": "56a0fdb2-e757-4a91-bdd2-5fbad5466291",
+      "type": "model_finished",
+      "elapsed_ms": 24660,
+      "prompt_tokens": 923,
+      "completion_tokens": 30
+    },
+    {
+      "session_id": "56a0fdb2-e757-4a91-bdd2-5fbad5466291",
+      "type": "tool_started",
+      "call": {
+        "name": "calculator",
+        "args": {
+          "expression": "(1200*3)+(2300*2)"
+        }
+      }
+    },
+    {
+      "session_id": "56a0fdb2-e757-4a91-bdd2-5fbad5466291",
+      "type": "tool_finished",
+      "name": "calculator",
+      "success": true,
+      "output": "8200"
+    },
+    {
+      "session_id": "56a0fdb2-e757-4a91-bdd2-5fbad5466291",
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "session_id": "56a0fdb2-e757-4a91-bdd2-5fbad5466291",
+      "type": "model_finished",
+      "elapsed_ms": 22025,
+      "prompt_tokens": 925,
+      "completion_tokens": 28
+    },
+    {
+      "session_id": "56a0fdb2-e757-4a91-bdd2-5fbad5466291",
+      "type": "answer_ready",
+      "text": "{\"id\":\"0051\",\"count\":5,\"total\":8200}"
+    },
+    {
+      "session_id": "56a0fdb2-e757-4a91-bdd2-5fbad5466291",
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "derivative": [
+    {
+      "session_id": "71c1c566-be93-4b6f-b839-fd5cc7823eac",
+      "type": "turn_started",
+      "prompt": "함수 f(x) = sin(x)의 도함수를 알려 줘."
+    },
+    {
+      "session_id": "71c1c566-be93-4b6f-b839-fd5cc7823eac",
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "session_id": "71c1c566-be93-4b6f-b839-fd5cc7823eac",
+      "type": "model_finished",
+      "elapsed_ms": 23734,
+      "prompt_tokens": 876,
+      "completion_tokens": 32
+    },
+    {
+      "session_id": "71c1c566-be93-4b6f-b839-fd5cc7823eac",
+      "type": "answer_ready",
+      "text": "함수 f(x) = sin(x)의 도함수는 f'(x) = cos(x)입니다."
+    },
+    {
+      "session_id": "71c1c566-be93-4b6f-b839-fd5cc7823eac",
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "file": [
+    {
+      "session_id": "56117163-6978-4e97-9fd5-02c829608811",
+      "type": "turn_started",
+      "prompt": "sample.txt에 적힌 작업 코드를 알려줘."
+    },
+    {
+      "session_id": "56117163-6978-4e97-9fd5-02c829608811",
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "session_id": "56117163-6978-4e97-9fd5-02c829608811",
+      "type": "model_finished",
+      "elapsed_ms": 23182,
+      "prompt_tokens": 870,
+      "completion_tokens": 18
+    },
+    {
+      "session_id": "56117163-6978-4e97-9fd5-02c829608811",
+      "type": "tool_started",
+      "call": {
+        "name": "read_file",
+        "args": {
+          "path": "sample.txt"
+        }
+      }
+    },
+    {
+      "session_id": "56117163-6978-4e97-9fd5-02c829608811",
+      "type": "tool_finished",
+      "name": "read_file",
+      "success": true,
+      "output": "sample.txt:1: 작업 코드: RAIN-794\n"
+    },
+    {
+      "session_id": "56117163-6978-4e97-9fd5-02c829608811",
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "session_id": "56117163-6978-4e97-9fd5-02c829608811",
+      "type": "model_finished",
+      "elapsed_ms": 20113,
+      "prompt_tokens": 844,
+      "completion_tokens": 25
+    },
+    {
+      "session_id": "56117163-6978-4e97-9fd5-02c829608811",
+      "type": "answer_ready",
+      "text": "sample.txt 에 적힌 작업 코드는 RAIN-794 입니다."
+    },
+    {
+      "session_id": "56117163-6978-4e97-9fd5-02c829608811",
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "math": [
+    {
+      "session_id": "34afc7c9-b459-41cc-813d-58cba6f77dce",
+      "type": "turn_started",
+      "prompt": "8만 원을 15% 할인하고 그 금액에 10% 세금을 더한 후 4명이 똑같이 부담한다. 계산식과 1인당 금액은?"
+    },
+    {
+      "session_id": "34afc7c9-b459-41cc-813d-58cba6f77dce",
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "session_id": "34afc7c9-b459-41cc-813d-58cba6f77dce",
+      "type": "model_finished",
+      "elapsed_ms": 24320,
+      "prompt_tokens": 898,
+      "completion_tokens": 37
+    },
+    {
+      "session_id": "34afc7c9-b459-41cc-813d-58cba6f77dce",
+      "type": "tool_started",
+      "call": {
+        "name": "calculator",
+        "args": {
+          "expression": "(80000*(1-0.15)*(1+0.10))/4"
+        }
+      }
+    },
+    {
+      "session_id": "34afc7c9-b459-41cc-813d-58cba6f77dce",
+      "type": "tool_finished",
+      "name": "calculator",
+      "success": true,
+      "output": "18700"
+    },
+    {
+      "session_id": "34afc7c9-b459-41cc-813d-58cba6f77dce",
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "session_id": "34afc7c9-b459-41cc-813d-58cba6f77dce",
+      "type": "model_finished",
+      "elapsed_ms": 22243,
+      "prompt_tokens": 909,
+      "completion_tokens": 49
+    },
+    {
+      "session_id": "34afc7c9-b459-41cc-813d-58cba6f77dce",
+      "type": "answer_ready",
+      "text": "계산식: (80000*(1-0.15)*(1+0.10))/4, 1인당 금액: 18700원"
+    },
+    {
+      "session_id": "34afc7c9-b459-41cc-813d-58cba6f77dce",
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "simple": [
+    {
+      "session_id": "a185dff5-80b0-4381-b764-1562d24d25e0",
+      "type": "turn_started",
+      "prompt": "2 더하기 3은? 숫자로만 답해."
+    },
+    {
+      "session_id": "a185dff5-80b0-4381-b764-1562d24d25e0",
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "session_id": "a185dff5-80b0-4381-b764-1562d24d25e0",
+      "type": "model_finished",
+      "elapsed_ms": 23240,
+      "prompt_tokens": 872,
+      "completion_tokens": 18
+    },
+    {
+      "session_id": "a185dff5-80b0-4381-b764-1562d24d25e0",
+      "type": "tool_started",
+      "call": {
+        "name": "calculator",
+        "args": {
+          "expression": "2+3"
+        }
+      }
+    },
+    {
+      "session_id": "a185dff5-80b0-4381-b764-1562d24d25e0",
+      "type": "tool_finished",
+      "name": "calculator",
+      "success": true,
+      "output": "5"
+    },
+    {
+      "session_id": "a185dff5-80b0-4381-b764-1562d24d25e0",
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "session_id": "a185dff5-80b0-4381-b764-1562d24d25e0",
+      "type": "model_finished",
+      "elapsed_ms": 20097,
+      "prompt_tokens": 859,
+      "completion_tokens": 10
+    },
+    {
+      "session_id": "a185dff5-80b0-4381-b764-1562d24d25e0",
+      "type": "answer_ready",
+      "text": "5"
+    },
+    {
+      "session_id": "a185dff5-80b0-4381-b764-1562d24d25e0",
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "knowledge": [
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "turn_started",
+      "prompt": "Python의 list.append 메서드는 어떤 동작을 하나요?"
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "model_finished",
+      "elapsed_ms": 7791,
+      "prompt_tokens": 174,
+      "completion_tokens": 49
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "note",
+      "text": "잠정 답을 준비했습니다. 공개 검색어를 검토해 주세요."
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "approval_requested",
+      "call": {
+        "name": "web_search",
+        "args": {
+          "query": "Python list append method behavior"
+        }
+      }
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "approval_resolved",
+      "allow": true
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "tool_started",
+      "call": {
+        "name": "web_search",
+        "args": {
+          "query": "Python list append method behavior"
+        }
+      }
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "tool_finished",
+      "name": "web_search",
+      "success": true
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "approval_requested",
+      "call": {
+        "name": "fetch_url",
+        "args": {
+          "url": "https://www.geeksforgeeks.org/python/python-list-append-method/"
+        }
+      }
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "approval_resolved",
+      "allow": true
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "tool_started",
+      "call": {
+        "name": "fetch_url",
+        "args": {
+          "url": "https://www.geeksforgeeks.org/python/python-list-append-method/"
+        }
+      }
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "tool_finished",
+      "name": "fetch_url",
+      "success": false,
+      "output": "정적 본문이 없습니다. 동적 페이지의 내용은 확인하지 못했습니다."
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "approval_requested",
+      "call": {
+        "name": "fetch_url",
+        "args": {
+          "url": "https://www.w3schools.com/python/ref_list_append.asp"
+        }
+      }
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "approval_resolved",
+      "allow": true
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "tool_started",
+      "call": {
+        "name": "fetch_url",
+        "args": {
+          "url": "https://www.w3schools.com/python/ref_list_append.asp"
+        }
+      }
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "tool_finished",
+      "name": "fetch_url",
+      "success": true,
+      "source": "https://www.w3schools.com/python/ref_list_append.asp",
+      "sha256": "b8f368a5f019c4c8ce535aebbb76a274d64290c8d585b540775e95dbfc5ccfe9",
+      "retrieved_at": "2026-12-22T02:51:38.423368744+00:00",
+      "truncated": true
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "tool_started",
+      "call": {
+        "name": "sources",
+        "args": {}
+      }
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "tool_finished",
+      "name": "sources",
+      "success": true
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "tool_started",
+      "call": {
+        "name": "research_report",
+        "args": {
+          "claims": [
+            {
+              "source": "S2",
+              "quote": "The append() method appends an element to the end of the list."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "tool_finished",
+      "name": "research_report",
+      "success": true
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "model_finished",
+      "elapsed_ms": 7191,
+      "prompt_tokens": 285,
+      "completion_tokens": 29
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "answer_ready",
+      "text": "Python 의 list.append 메서드는 주어진 요소를 리스트의 마지막에 추가합니다.\n\n웹 원문 대조 · 일치\n\n확인한 원문\n\n- <https://www.w3schools.com/python/ref_list_append.asp> · 조회 2026-12-22T02:51:38.423368744+00:00\n\n웹 요청 기록\n검색 요약 · http://127.0.0.1:18080/search?q=Python+list+append+method+behavior&format=json · 2026-12-22T02:51:36.724801507+00:00\n열어 본 원문 · https://www.w3schools.com/python/ref_list_append.asp · 2026-12-22T02:51:38.423368744+00:00"
+    },
+    {
+      "session_id": "25325b2d-49e9-4b2a-8ddf-04894bf6a310",
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ]
+}

@@ -212,7 +212,7 @@ async fn turn(
                         }
                     }
                     EventData::QuestionAsked { .. } => bail!("unexpected clarification"),
-                    EventData::AnswerReady { text } => answer = text,
+                    EventData::AnswerReady { text, .. } => answer = text,
                     EventData::TurnEnded {
                         status, message, ..
                     } => ended = Some((status, message)),

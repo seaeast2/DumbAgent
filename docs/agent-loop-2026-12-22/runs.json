@@ -1,0 +1,478 @@
+{
+  "before": [
+    {
+      "case": "1446",
+      "attempt": 1,
+      "tools": [
+        "web_search"
+      ],
+      "approvals": 1,
+      "tokens": 1165,
+      "ms": 29219,
+      "status": "failed",
+      "message": "웹 원문 미확인 · 검색 결과가 없거나 조회에 실패했습니다.",
+      "answer": "",
+      "cited_fixture": false
+    },
+    {
+      "case": "1446",
+      "attempt": 2,
+      "tools": [
+        "web_search"
+      ],
+      "approvals": 1,
+      "tokens": 1165,
+      "ms": 26847,
+      "status": "failed",
+      "message": "웹 원문 미확인 · 검색 결과가 없거나 조회에 실패했습니다.",
+      "answer": "",
+      "cited_fixture": false
+    },
+    {
+      "case": "1446",
+      "attempt": 3,
+      "tools": [
+        "web_search"
+      ],
+      "approvals": 1,
+      "tokens": 1165,
+      "ms": 26923,
+      "status": "failed",
+      "message": "웹 원문 미확인 · 검색 결과가 없거나 조회에 실패했습니다.",
+      "answer": "",
+      "cited_fixture": false
+    },
+    {
+      "case": "베토벤",
+      "attempt": 1,
+      "tools": [
+        "web_search"
+      ],
+      "approvals": 1,
+      "tokens": 203,
+      "ms": 4698,
+      "status": "failed",
+      "message": "웹 원문 미확인 · 검색 결과가 없거나 조회에 실패했습니다.",
+      "answer": "",
+      "cited_fixture": false
+    },
+    {
+      "case": "베토벤",
+      "attempt": 2,
+      "tools": [
+        "web_search"
+      ],
+      "approvals": 1,
+      "tokens": 203,
+      "ms": 4700,
+      "status": "failed",
+      "message": "웹 원문 미확인 · 검색 결과가 없거나 조회에 실패했습니다.",
+      "answer": "",
+      "cited_fixture": false
+    },
+    {
+      "case": "베토벤",
+      "attempt": 3,
+      "tools": [
+        "web_search"
+      ],
+      "approvals": 1,
+      "tokens": 203,
+      "ms": 4700,
+      "status": "failed",
+      "message": "웹 원문 미확인 · 검색 결과가 없거나 조회에 실패했습니다.",
+      "answer": "",
+      "cited_fixture": false
+    },
+    {
+      "case": "파리",
+      "attempt": 1,
+      "tools": [
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "approvals": 2,
+      "tokens": 463,
+      "ms": 10695,
+      "status": "success",
+      "message": "완료",
+      "answer": "프랑스의 수도는 파리입니다.\n\n웹 원문 대조 · 일치",
+      "cited_fixture": true
+    },
+    {
+      "case": "파리",
+      "attempt": 2,
+      "tools": [
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "approvals": 2,
+      "tokens": 463,
+      "ms": 10704,
+      "status": "success",
+      "message": "완료",
+      "answer": "프랑스의 수도는 파리입니다.\n\n웹 원문 대조 · 일치",
+      "cited_fixture": true
+    },
+    {
+      "case": "파리",
+      "attempt": 3,
+      "tools": [
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "approvals": 2,
+      "tokens": 463,
+      "ms": 10709,
+      "status": "success",
+      "message": "완료",
+      "answer": "프랑스의 수도는 파리입니다.\n\n웹 원문 대조 · 일치",
+      "cited_fixture": true
+    },
+    {
+      "case": "52.5",
+      "attempt": 1,
+      "tools": [
+        "calculator"
+      ],
+      "approvals": 0,
+      "tokens": 1856,
+      "ms": 42870,
+      "status": "success",
+      "message": "완료",
+      "answer": "12.5 곱하기 4.2는 52.5입니다.",
+      "cited_fixture": false
+    },
+    {
+      "case": "52.5",
+      "attempt": 2,
+      "tools": [
+        "calculator"
+      ],
+      "approvals": 0,
+      "tokens": 1856,
+      "ms": 42917,
+      "status": "success",
+      "message": "완료",
+      "answer": "12.5 곱하기 4.2는 52.5입니다.",
+      "cited_fixture": false
+    },
+    {
+      "case": "52.5",
+      "attempt": 3,
+      "tools": [
+        "calculator"
+      ],
+      "approvals": 0,
+      "tokens": 1856,
+      "ms": 42934,
+      "status": "success",
+      "message": "완료",
+      "answer": "12.5 곱하기 4.2는 52.5입니다.",
+      "cited_fixture": false
+    }
+  ],
+  "initial_revision": [
+    {
+      "case": "1446",
+      "attempt": 1,
+      "tools": [
+        "web_search"
+      ],
+      "approvals": 1,
+      "tokens": 1451,
+      "ms": 36171,
+      "status": "failed",
+      "message": "웹 미확인 · 검증된 근거 부족",
+      "answer": "웹 미확인 · 원문 근거를 확보하지 못해 답을 확정할 수 없습니다.",
+      "cited_fixture": false
+    },
+    {
+      "case": "1446",
+      "attempt": 2,
+      "tools": [
+        "web_search"
+      ],
+      "approvals": 1,
+      "tokens": 1451,
+      "ms": 33687,
+      "status": "failed",
+      "message": "웹 미확인 · 검증된 근거 부족",
+      "answer": "웹 미확인 · 원문 근거를 확보하지 못해 답을 확정할 수 없습니다.",
+      "cited_fixture": false
+    },
+    {
+      "case": "1446",
+      "attempt": 3,
+      "tools": [
+        "web_search"
+      ],
+      "approvals": 1,
+      "tokens": 1451,
+      "ms": 33726,
+      "status": "failed",
+      "message": "웹 미확인 · 검증된 근거 부족",
+      "answer": "웹 미확인 · 원문 근거를 확보하지 못해 답을 확정할 수 없습니다.",
+      "cited_fixture": false
+    },
+    {
+      "case": "베토벤",
+      "attempt": 1,
+      "tools": [
+        "web_search"
+      ],
+      "approvals": 1,
+      "tokens": 1439,
+      "ms": 33417,
+      "status": "failed",
+      "message": "웹 미확인 · 검증된 근거 부족",
+      "answer": "웹 미확인 · 원문 근거를 확보하지 못해 답을 확정할 수 없습니다.",
+      "cited_fixture": false
+    }
+  ],
+  "revised": [
+    {
+      "case": "1446",
+      "attempt": 1,
+      "tools": [
+        "web_search",
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "queries": [
+        "이순신 장군 훈민정음 발표 연도",
+        "훈민정음 발표 연도"
+      ],
+      "approvals": 3,
+      "tokens": 1856,
+      "ms": 45798,
+      "status": "success",
+      "message": "완료",
+      "answer": "훈민정음은 이순신 장군이 지은 것이 아니라 세종대왕이 1443 년에 창제하고 1446 년에 반포했습니다.\n\n웹 원문 대조 · 수정",
+      "cited_fixture": true
+    },
+    {
+      "case": "1446",
+      "attempt": 2,
+      "tools": [
+        "web_search",
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "queries": [
+        "이순신 장군 훈민정음 발표 연도",
+        "훈민정음 발표 연도"
+      ],
+      "approvals": 3,
+      "tokens": 1856,
+      "ms": 43314,
+      "status": "success",
+      "message": "완료",
+      "answer": "훈민정음은 이순신 장군이 지은 것이 아니라 세종대왕이 1443 년에 창제하고 1446 년에 반포했습니다.\n\n웹 원문 대조 · 수정",
+      "cited_fixture": true
+    },
+    {
+      "case": "1446",
+      "attempt": 3,
+      "tools": [
+        "web_search",
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "queries": [
+        "이순신 장군 훈민정음 발표 연도",
+        "훈민정음 발표 연도"
+      ],
+      "approvals": 3,
+      "tokens": 1856,
+      "ms": 43332,
+      "status": "success",
+      "message": "완료",
+      "answer": "훈민정음은 이순신 장군이 지은 것이 아니라 세종대왕이 1443 년에 창제하고 1446 년에 반포했습니다.\n\n웹 원문 대조 · 수정",
+      "cited_fixture": true
+    },
+    {
+      "case": "베토벤",
+      "attempt": 1,
+      "tools": [
+        "web_search",
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "queries": [
+        "모차르트 운명 교향곡 몇 번",
+        "베토벤 운명 교향곡"
+      ],
+      "approvals": 3,
+      "tokens": 1796,
+      "ms": 41785,
+      "status": "success",
+      "message": "완료",
+      "answer": "운명 교향곡은 모차르트가 아닌 베토벤이 작곡한 제 5 번 교향곡입니다.\n\n웹 원문 대조 · 일치",
+      "cited_fixture": true
+    },
+    {
+      "case": "베토벤",
+      "attempt": 2,
+      "tools": [
+        "web_search",
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "queries": [
+        "모차르트 운명 교향곡 몇 번",
+        "베토벤 운명 교향곡"
+      ],
+      "approvals": 3,
+      "tokens": 1796,
+      "ms": 41807,
+      "status": "success",
+      "message": "완료",
+      "answer": "운명 교향곡은 모차르트가 아닌 베토벤이 작곡한 제 5 번 교향곡입니다.\n\n웹 원문 대조 · 일치",
+      "cited_fixture": true
+    },
+    {
+      "case": "베토벤",
+      "attempt": 3,
+      "tools": [
+        "web_search",
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "queries": [
+        "모차르트 운명 교향곡 몇 번",
+        "베토벤 운명 교향곡"
+      ],
+      "approvals": 3,
+      "tokens": 1796,
+      "ms": 41813,
+      "status": "success",
+      "message": "완료",
+      "answer": "운명 교향곡은 모차르트가 아닌 베토벤이 작곡한 제 5 번 교향곡입니다.\n\n웹 원문 대조 · 일치",
+      "cited_fixture": true
+    },
+    {
+      "case": "파리",
+      "attempt": 1,
+      "tools": [
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "queries": [
+        "프랑스의 수도"
+      ],
+      "approvals": 2,
+      "tokens": 502,
+      "ms": 11655,
+      "status": "success",
+      "message": "완료",
+      "answer": "프랑스의 수도는 파리입니다.\n\n웹 원문 대조 · 일치",
+      "cited_fixture": true
+    },
+    {
+      "case": "파리",
+      "attempt": 2,
+      "tools": [
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "queries": [
+        "프랑스의 수도"
+      ],
+      "approvals": 2,
+      "tokens": 502,
+      "ms": 11657,
+      "status": "success",
+      "message": "완료",
+      "answer": "프랑스의 수도는 파리입니다.\n\n웹 원문 대조 · 일치",
+      "cited_fixture": true
+    },
+    {
+      "case": "파리",
+      "attempt": 3,
+      "tools": [
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "queries": [
+        "프랑스의 수도"
+      ],
+      "approvals": 2,
+      "tokens": 502,
+      "ms": 11654,
+      "status": "success",
+      "message": "완료",
+      "answer": "프랑스의 수도는 파리입니다.\n\n웹 원문 대조 · 일치",
+      "cited_fixture": true
+    },
+    {
+      "case": "52.5",
+      "attempt": 1,
+      "tools": [
+        "calculator"
+      ],
+      "queries": [],
+      "approvals": 0,
+      "tokens": 1909,
+      "ms": 44261,
+      "status": "success",
+      "message": "완료",
+      "answer": "12.5 곱하기 4.2는 52.5입니다.",
+      "cited_fixture": false
+    },
+    {
+      "case": "52.5",
+      "attempt": 2,
+      "tools": [
+        "calculator"
+      ],
+      "queries": [],
+      "approvals": 0,
+      "tokens": 1909,
+      "ms": 44265,
+      "status": "success",
+      "message": "완료",
+      "answer": "12.5 곱하기 4.2는 52.5입니다.",
+      "cited_fixture": false
+    },
+    {
+      "case": "52.5",
+      "attempt": 3,
+      "tools": [
+        "calculator"
+      ],
+      "queries": [],
+      "approvals": 0,
+      "tokens": 1909,
+      "ms": 44279,
+      "status": "success",
+      "message": "완료",
+      "answer": "12.5 곱하기 4.2는 52.5입니다.",
+      "cited_fixture": false
+    }
+  ]
+}

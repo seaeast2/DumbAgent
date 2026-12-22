@@ -3,6 +3,7 @@
 mod artifact_tests;
 mod artifacts;
 mod pages;
+mod photos;
 use agent_core::{Event, EventData, SessionLease, SessionStore, SessionSummary, Status, id};
 use anyhow::{Context, Result, ensure};
 use artifacts::Artifacts;
@@ -84,6 +85,7 @@ impl Store {
                 PRAGMA user_version=2;")?;
             tx.commit()?;
         }
+        photos::init(&db)?;
         Ok(Self {
             db: Mutex::new(db),
             locks,
@@ -167,6 +169,7 @@ impl Store {
             FROM events WHERE session=?2 AND seq<=?3",
             params![key, session, end],
         )?;
+        tx.execute("INSERT INTO photo_refs SELECT ?1,seq,ordinal,digest FROM photo_refs WHERE session=?2 AND seq<=?3",params![key,session,end])?;
         tx.commit()?;
         Ok(key)
     }
@@ -285,6 +288,7 @@ impl SessionStore for Store {
             "UPDATE sessions SET updated_ms=?1 WHERE id=?2",
             params![event.timestamp_ms, session],
         )?;
+        photos::attach(&tx, &event)?;
         tx.commit()?;
         pending.commit();
         Ok(event)

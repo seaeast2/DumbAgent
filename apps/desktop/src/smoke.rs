@@ -21,17 +21,26 @@ pub struct Probe {
 impl Probe {
     pub fn from_args() -> Result<Option<Self>> {
         let long_history = std::env::args_os().any(|arg| arg == "--smoke-test-long-history");
-        if !long_history && !std::env::args_os().any(|arg| arg == "--smoke-test") {
+        let rich_content = std::env::args_os().any(|arg| arg == "--smoke-test-rich");
+        if !rich_content && !long_history && !std::env::args_os().any(|arg| arg == "--smoke-test") {
             return Ok(None);
         }
         let root = tempfile::tempdir()?;
         let config = Config {
+            rich_content,
             workspace: root.path().join("프로젝트"),
             data_dir: root.path().join("data"),
             ..Config::default()
         };
         fs::create_dir(&config.workspace)?;
         fs::write(config.workspace.join("sample.txt"), "한글 입력 확인")?;
+        if rich_content {
+            let samples = image::RgbImage::from_fn(512, 256, |x, y| {
+                image::Rgb([(x / 2) as u8, y as u8, 160])
+            });
+            samples.save(config.workspace.join("한글 이미지.png"))?;
+            samples.save(config.workspace.join("색상표.jpg"))?;
+        }
         if long_history {
             seed_long_history(&config)?;
         }
@@ -151,6 +160,77 @@ pub fn run(
                 }
                 let current = stage;
                 match stage {
+                    0 if app.config.rich_content && app.ready && !app.busy() => {
+                        app.choose_photos(vec![app.config.workspace.join("한글 이미지.png"),app.config.workspace.join("색상표.jpg")],cx);
+                        app.rich.keep=true;
+                        app.show_selection(cx);
+                        switched=Instant::now();
+                        stage=30;
+                    }
+                    30 if !app.busy() && app.rich.loaded(false)==2 => {
+                        eprintln!("GPUI PNG + JPEG · first two thumbnails ready in {:?}",switched.elapsed());
+                        let seq=app.log.iter().find(|e|matches!(e.data,EventData::AnswerReady{presentation:Some(_),..})).unwrap().seq;
+                        app.open_photo(seq,0,window,cx);
+                        stage=31;
+                    }
+                    31 if app.rich.loaded(true)==1 => {
+                        window.defer(cx,|window,cx|{window.dispatch_keystroke(Keystroke::parse("right").unwrap(),cx);});
+                        stage=32;
+                    }
+                    32 if app.rich.viewer.is_some_and(|(_,index)|index==1) && app.rich.loaded(true)==1 => {
+                        window.defer(cx,|window,cx|{window.dispatch_keystroke(Keystroke::parse("escape").unwrap(),cx);});
+                        stage=33;
+                    }
+                    33 if app.rich.viewer.is_none() && !app.busy() => {
+                        app.choose_session(app.session.clone().unwrap(),cx);
+                        stage=34;
+                    }
+                    34 if !app.busy() && app.rich.loaded(false)==2 => {
+                        app.config.rich_content=false;
+                        cx.notify();
+                        stage=35;
+                    }
+                    35 if app.log.iter().any(|e|matches!(&e.data,EventData::AnswerReady{text,..} if text=="선택한 사진 2장")) => {
+                        app.config.rich_content=true;
+                        target=app.session.clone().unwrap();
+                        app.request(crate::Request::Fork(target.clone(),None),"분기 확인",cx);
+                        stage=36;
+                    }
+                    36 if !app.busy() && app.rich.loaded(false)==2 && app.session.as_ref()!=Some(&target) => {
+                        app.request(crate::Request::Delete(app.session.clone().unwrap()),"분기 삭제 확인",cx);
+                        stage=37;
+                    }
+                    37 if !app.busy() && app.session.is_none() && app.sessions.len()==1 => {
+                        app.choose_session(target.clone(),cx);
+                        stage=38;
+                    }
+                    38 if !app.busy() && app.rich.loaded(false)==2 => {
+                        // A missing item before a valid one must not shift its saved reference.
+                        app.start_blank(window,cx);
+                        app.choose_photos(vec![app.config.workspace.join("missing.png"),app.config.workspace.join("색상표.jpg")],cx);
+                        app.rich.keep=true;
+                        app.show_selection(cx);
+                        stage=39;
+                    }
+                    39 if !app.busy() && app.rich.loaded(false)==1 && app.log.iter().any(|e|matches!(&e.data,EventData::TurnEnded{status:Status::Failed,..})) => {
+                        app.start_blank(window,cx);
+                        app.choose_photos(vec![app.config.workspace.join("한글 이미지.png")],cx);
+                        app.show_selection(cx);
+                        switched=Instant::now();
+                        stage=40;
+                    }
+                    40 if !app.busy() && app.rich.loaded(false)==1 => {
+                        eprintln!("GPUI temporary photo ready in {:?}",switched.elapsed());
+                        app.choose_session(app.session.clone().unwrap(),cx);
+                        stage=41;
+                    }
+                    41 if !app.busy() && app.rich.loaded(false)==0 && app.log.iter().any(|e|matches!(&e.data,EventData::AnswerReady{presentation:None,..})) => {
+                        eprintln!("GPUI rich content · viewer, keyboard, session reload, fork, delete, missing file, temporary photo and text fallback OK");
+                        outcome.set(true);
+                        window.remove_window();
+                        return false;
+                    }
+                    0 if app.config.rich_content=>{}
                     0 if long_history && app.ready && !app.busy() && app.sessions.len() == 2 => {
                         target = app.sessions[0].id.clone();
                         switched = Instant::now();
@@ -274,8 +354,8 @@ pub fn run(
                     }
                     _ => {}
                 }
-                if current != stage {
-                    progress = Instant::now();
+                if current != stage || (stage>=30 && !window.is_visible()) {
+                    if current!=stage {progress = Instant::now();}
                     // GPUI stops requesting frames for a hidden HWND. The
                     // packaged probe must still exercise layout and painting.
                     if !window.is_visible() {

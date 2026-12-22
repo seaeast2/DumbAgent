@@ -11,6 +11,8 @@ pub struct Settings {
     endpoint: Entity<Input>,
     model: Entity<Input>,
     web: bool,
+    agent_loop: bool,
+    rich_content: bool,
     search: Entity<Input>,
 }
 
@@ -46,6 +48,8 @@ impl Settings {
                 "비워 두면 텍스트 모델 자동 선택",
             ),
             web: config.web,
+            agent_loop: config.agent_loop,
+            rich_content: config.rich_content,
             search: field(
                 config.search_endpoint.clone().unwrap_or_default(),
                 "검색 서버 주소",
@@ -61,6 +65,8 @@ impl Settings {
         config.runner.endpoint = self.attach.then(|| text(&self.endpoint));
         config.runner.model = optional(text(&self.model));
         config.web = self.web;
+        config.agent_loop = self.agent_loop;
+        config.rich_content = self.rich_content;
         config.search_endpoint = optional(text(&self.search));
         config
     }
@@ -85,12 +91,25 @@ impl Desktop {
         cx.notify();
     }
 
+    fn display_only(&self, setup: &Settings, cx: &App) -> bool {
+        if !self.ready || self.config.rich_content == setup.rich_content {
+            return false;
+        }
+        let mut config = setup.apply(self.config.clone(), cx);
+        config.rich_content = self.config.rich_content;
+        matches!((serde_json::to_value(config),serde_json::to_value(&self.config)),(Ok(a),Ok(b)) if a==b)
+    }
+
     fn save(&mut self, cx: &mut Context<Self>) {
         if self.busy() {
             return;
         }
         if let Some(setup) = &self.setup {
             let config = setup.apply(self.config.clone(), cx);
+            if self.display_only(setup, cx) {
+                self.open(config, self.session.clone(), true, cx);
+                return;
+            }
             self.request(
                 Request::Configure(Box::new(config), self.session.clone()),
                 "러너 연결 및 시험 추론 중",
@@ -164,6 +183,38 @@ impl Desktop {
                     .child(field("러너 설정 파일", &setup.file, Some("runner-config")))
             })
             .child(field("모델 ID", &setup.model, None))
+            .child(
+                row().justify_between().child(
+                    column().gap(px(4.)).child("사진과 웹 출처 카드")
+                        .child(label("선택한 사진과 출처를 대화에 표시합니다. 사진 보관은 별도로 선택합니다.")),
+                ).child(
+                    button("rich-content", if setup.rich_content { "켜짐" } else { "꺼짐" })
+                        .bg(rgb(if setup.rich_content { TINT } else { CONTROL }))
+                        .text_color(rgb(if setup.rich_content { MINT } else { SUB }))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(setup) = &mut this.setup {
+                                setup.rich_content = !setup.rich_content;
+                            }
+                            cx.notify();
+                        })),
+                ),
+            )
+            .child(
+                row().justify_between().child(
+                    column().gap(px(4.)).child("Agent Loop · 실험 기능")
+                        .child(label("도구 결과가 부족하면 다른 방법을 시도합니다. 재검색은 매번 승인합니다.")),
+                ).child(
+                    button("agent-loop", if setup.agent_loop { "켜짐" } else { "꺼짐" })
+                        .bg(rgb(if setup.agent_loop { TINT } else { CONTROL }))
+                        .text_color(rgb(if setup.agent_loop { MINT } else { SUB }))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(setup) = &mut this.setup {
+                                setup.agent_loop = !setup.agent_loop;
+                            }
+                            cx.notify();
+                        })),
+                ),
+            )
             .child(
                 row()
                     .justify_between()
@@ -268,8 +319,15 @@ impl Desktop {
                     })
                     .when(!self.busy(), |row| {
                         row.child(
-                            primary("test", "모델 시험 후 저장")
-                                .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                            primary(
+                                "test",
+                                if self.display_only(setup, cx) {
+                                    "표시 설정 저장"
+                                } else {
+                                    "모델 시험 후 저장"
+                                },
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
                         )
                     }),
             )

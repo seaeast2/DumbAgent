@@ -158,9 +158,17 @@ pub fn durable(mut data: EventData) -> EventData {
             clean_contract(contract);
             *text = redact(text);
         }
-        EventData::AnswerReady { text }
-        | EventData::Note { text }
-        | EventData::QuestionAsked { text, .. } => *text = redact(text),
+        EventData::AnswerReady { text, presentation } => {
+            *text = redact(text);
+            if let Some(p) = presentation {
+                p.photos.retain(|photo| photo.persist);
+                p.sources.retain(|card| card.verified);
+                if p.photos.is_empty() && p.sources.is_empty() {
+                    *presentation = None;
+                }
+            }
+        }
+        EventData::Note { text } | EventData::QuestionAsked { text, .. } => *text = redact(text),
         EventData::ToolStarted { call, .. } => clean(call),
         EventData::ApprovalRequested { call, preview, .. } => {
             *preview = if private(&call.name) {

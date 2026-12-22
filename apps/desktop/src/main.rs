@@ -9,6 +9,7 @@ mod interop;
 mod manual;
 mod markdown;
 mod panels;
+mod rich;
 mod settings;
 mod smoke;
 #[cfg(all(test, windows))]
@@ -121,6 +122,7 @@ impl Pane {
 }
 
 enum Pick {
+    Photos,
     Workspace,
     Attachment,
     Field(Entity<Input>),
@@ -170,6 +172,7 @@ struct Desktop {
     scroll: ScrollHandle,
     composer: Entity<Input>,
     submitted: Option<String>,
+    rich: rich::Gallery,
     attachment: Option<String>,
     mode: Mode,
     job: Option<CancellationToken>,
@@ -303,6 +306,7 @@ impl Desktop {
             scroll: ScrollHandle::default(),
             composer,
             submitted: None,
+            rich: rich::Gallery::new(cx),
             attachment: None,
             mode: Mode::ReadOnly,
             job: None,
@@ -379,7 +383,8 @@ impl Desktop {
             }
             Update::Schedule(snapshot) => self.agenda = Some(agenda::Agenda::show(snapshot)),
             Update::Exported(path) => self.message = Some((format!("저장 완료 · {path}"), false)),
-            Update::Opened(config) => {
+            Update::Opened(config, reader) => {
+                self.rich.reader = Some(reader);
                 if config.workspace != self.config.workspace {
                     self.attachment = None;
                     self.draft("", window, cx);
@@ -428,6 +433,7 @@ impl Desktop {
                 self.pane = Pane::Files;
             }
             Update::Attachment(path) => {
+                self.rich.clear_selection();
                 self.attachment = Some(path);
                 self.import = None;
                 self.pane = Pane::Closed;
@@ -647,6 +653,17 @@ impl Desktop {
             }
         }
         self.log.push(event);
+        if self.config.rich_content
+            && matches!(
+                self.log.last().map(|e| &e.data),
+                Some(EventData::AnswerReady {
+                    presentation: Some(_),
+                    ..
+                })
+            )
+        {
+            rich::trim(&mut self.log);
+        }
         self.page.appended(self.log.len(), follow);
         if follow {
             self.scroll.scroll_to_bottom();
@@ -661,6 +678,7 @@ impl Desktop {
         self.agenda = None;
         self.session = None;
         self.log.clear();
+        self.rich.reset();
         self.checks.reset_session();
         self.page = history::TranscriptPage::default();
         self.stream.clear();
@@ -703,13 +721,22 @@ impl Desktop {
         if self.manual.is_some() {
             return;
         }
-        if self.setup.is_some()
+        if self.rich.viewer.is_some()
+            || self.setup.is_some()
             || self.agenda.is_some()
             || self
                 .job
                 .as_ref()
                 .is_some_and(CancellationToken::is_cancelled)
         {
+            return;
+        }
+        if !self.rich.files.is_empty() {
+            self.message = Some((
+                "선택한 사진은 모델에 보내지 않습니다. ‘사진 보기’ 또는 ‘취소’를 누르세요.".into(),
+                false,
+            ));
+            cx.notify();
             return;
         }
         let mut prompt = self.composer.read(cx).text().trim().to_string();
@@ -774,10 +801,23 @@ impl Desktop {
             self.settings(cx);
         } else if !self.busy() {
             self.submitted = Some(self.composer.read(cx).text().to_owned());
-            let request = Request::Turn {
-                session: self.session.clone(),
-                prompt,
-                mode: self.mode,
+            let request = if self.config.rich_content
+                && let Some(path) = self.attachment.as_ref().filter(|p| rich::supported(p))
+            {
+                Request::PhotoTurn {
+                    session: self.session.clone(),
+                    prompt,
+                    mode: self.mode,
+                    files: vec![self.config.workspace.join(path)],
+                    persist: false,
+                    gallery_only: false,
+                }
+            } else {
+                Request::Turn {
+                    session: self.session.clone(),
+                    prompt,
+                    mode: self.mode,
+                }
             };
             self.request(request, "작업 준비 중", cx);
         }
@@ -871,13 +911,20 @@ impl Desktop {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             directories: folder,
             files: !folder,
-            multiple: false,
+            multiple: matches!(target, Pick::Photos),
             prompt: Some("선택".into()),
         });
+        let generation = self.rich.generation;
         cx.spawn_in(window, async move |this, cx| {
             let selection = paths.await;
             let _ = this.update_in(cx, move |this, window, cx| {
+                if this.busy() || generation != this.rich.generation {
+                    return;
+                }
                 match selection {
+                    Ok(Ok(Some(paths))) if !paths.is_empty() && matches!(target, Pick::Photos) => {
+                        this.choose_photos(paths, cx)
+                    }
                     Ok(Ok(Some(paths))) if !paths.is_empty() => {
                         this.apply_path(target, paths[0].clone(), window, cx)
                     }
@@ -899,6 +946,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         match target {
+            Pick::Photos => self.choose_photos(vec![path], cx),
             Pick::Workspace => {
                 self.setup = None;
                 let mut cfg = self.config.clone();
@@ -909,6 +957,7 @@ impl Desktop {
                 field.set(&path.to_string_lossy(), window, cx)
             }),
             Pick::Attachment => {
+                self.rich.clear_selection();
                 self.attachment = None;
                 self.request(Request::Attachment(path), "첨부 파일 확인 중", cx);
             }

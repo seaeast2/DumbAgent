@@ -36,6 +36,9 @@ struct Options {
     /// Request review before modifying files or starting a program. Unattended exec denies unreviewed changes.
     #[arg(long, global = true)]
     edit: bool,
+    /// Enable experimental tool recovery for this conversation or command.
+    #[arg(long, global = true)]
+    agent_loop: bool,
     #[arg(long, global = true)]
     json: bool,
     /// Show plain chat as it arrives. Process output is marked separately on stderr.
@@ -53,6 +56,14 @@ enum Command {
     },
     /// Interactive conversation. Type /help for shortcuts.
     Chat,
+    /// Read the Ubuntu desktop. Use --edit for one reviewed click and optional text.
+    #[cfg(target_os = "linux")]
+    Pc {
+        goal: String,
+        /// Type printable ASCII after the click, without pressing Enter.
+        #[arg(long, requires = "edit")]
+        type_text: Option<String>,
+    },
     /// Single noninteractive turn.
     Exec {
         prompt: String,
@@ -312,10 +323,11 @@ impl Client {
                     };
                     handle.control.approve(approval_id, allow);
                 }
-                EventData::AnswerReady { text } if !self.json => {
+                EventData::AnswerReady { text, presentation } if !self.json => {
                     let answer = untrusted(&text);
                     println!("{}", answer.strip_prefix(&visible).unwrap_or(&answer));
                     visible.clear();
+                    print_presentation(&text, presentation);
                 }
                 EventData::TurnEnded {
                     status,
@@ -360,7 +372,10 @@ impl Client {
                 }
                 match e.data {
                     EventData::TurnStarted { prompt, .. } => eprintln!("> {}", untrusted(&prompt)),
-                    EventData::AnswerReady { text } => println!("{}", untrusted(&text)),
+                    EventData::AnswerReady { text, presentation } => {
+                        println!("{}", untrusted(&text));
+                        print_presentation(&text, presentation);
+                    }
                     EventData::TurnEnded {
                         status, message, ..
                     } if status != Status::Success => {
@@ -480,6 +495,8 @@ impl Client {
                     }
                 }
             }
+            #[cfg(target_os = "linux")]
+            Command::Pc { .. } => unreachable!(),
             Command::Config { .. } | Command::Schedule(_) | Command::Data(_) => unreachable!(),
         }
         Ok(0)
@@ -487,10 +504,46 @@ impl Client {
 }
 
 async fn run(opts: Options) -> Result<u8> {
+    #[cfg(target_os = "linux")]
+    if let Command::Pc { goal, type_text } = &opts.action {
+        use std::os::unix::process::CommandExt;
+        ensure!(
+            !opts.json && !opts.stream && !opts.chat_only && opts.workspace.is_none(),
+            "pc는 독립 화면 세션에서 실행됩니다."
+        );
+        ensure!(!opts.edit || io::stdin().is_terminal(), "대화형 승인 필요");
+        let mut cmd = std::process::Command::new("/usr/bin/python3");
+        cmd.args(["-I", "-c", include_str!("pc.py")])
+            .arg(std::env::current_exe()?)
+            .arg(if opts.edit { "edit" } else { "read" })
+            .arg(type_text.as_deref().unwrap_or_default())
+            .arg(goal);
+        if let Some(path) = &opts.runner_config {
+            cmd.arg("--runner-config").arg(path.canonicalize()?);
+        }
+        if let Some(path) = &opts.runner {
+            cmd.arg("--runner").arg(path.canonicalize()?);
+        }
+        if let Some(endpoint) = &opts.endpoint {
+            cmd.arg("--endpoint").arg(endpoint);
+        }
+        if let Some(model) = &opts.model {
+            cmd.arg("--model").arg(model);
+        }
+        return Err(cmd.exec().into());
+    }
     if let Command::Data(action) = opts.action {
         return data::run(action);
     }
     let mut config = Config::load()?;
+    if opts.agent_loop
+        && matches!(
+            &opts.action,
+            Command::Chat | Command::Exec { .. } | Command::Resume { .. }
+        )
+    {
+        config.agent_loop = true;
+    }
     // A binary/config explicitly selected for a single invocation must not be
     // replaced by the saved purpose profile when no model ID was specified.
     if (opts.runner.is_some() || opts.runner_config.is_some())
@@ -593,7 +646,20 @@ async fn run(opts: Options) -> Result<u8> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let opts = Options::parse();
+    let mut opts = Options::parse();
+    if opts.chat_only
+        && let Command::Exec { prompt, .. } = &mut opts.action
+        && prompt == "-"
+        && !io::stdin().is_terminal()
+    {
+        match std::io::read_to_string(io::stdin()) {
+            Ok(input) => *prompt = input,
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     let config_error = !matches!(&opts.action, Command::Data(_))
         && (Config::load().is_err() || opts.workspace.as_ref().is_some_and(|p| !p.is_dir()));
     match run(opts).await {
@@ -601,6 +667,15 @@ async fn main() -> ExitCode {
         Err(err) => {
             eprintln!("{}", untrusted(&format!("{err:#}")));
             ExitCode::from(if config_error { 2 } else { 1 })
+        }
+    }
+}
+
+fn print_presentation(text: &str, p: Option<agent_core::Presentation>) {
+    if let Some(p) = p {
+        let extra = p.text_fallback(text);
+        if !extra.is_empty() {
+            println!("{}", untrusted(&extra));
         }
     }
 }

@@ -250,6 +250,15 @@ pub fn verified_test_count(call: &ToolCall, result: &ToolResult) -> Option<usize
 }
 
 pub(crate) fn verified_web_citations(observations: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    verified_quotes(observations)
+        .into_iter()
+        .map(|(v, _)| v)
+        .collect()
+}
+
+pub(crate) fn verified_quotes(
+    observations: &[serde_json::Value],
+) -> Vec<(serde_json::Value, &str)> {
     let Some(sources) = observations.iter().rev().find_map(|item| {
         if item["name"] != "sources" || item["ok"] != true {
             return None;
@@ -261,7 +270,11 @@ pub(crate) fn verified_web_citations(observations: &[serde_json::Value]) -> Vec<
     };
     let reports: Vec<_> = observations
         .iter()
-        .filter(|item| item["name"] == "research_report" && item["ok"] == true)
+        .filter(|item| {
+            item["name"] == "research_report"
+                && item["ok"] == true
+                && item["status"] != "no_evidence"
+        })
         .filter_map(|item| item["result"].as_str())
         .collect();
     let mut citations = Vec::new();
@@ -284,20 +297,24 @@ pub(crate) fn verified_web_citations(observations: &[serde_json::Value]) -> Vec<
         let prefix = format!("{id} · {url} · ");
         let digest = format!(" · SHA-256 {sha}");
         let timestamp = format!(" · {at}");
-        let verified = reports.iter().any(|report| {
+        let verified = reports.iter().find_map(|report| {
             report
                 .split("\n\n")
                 .zip(report.split("\n\n").skip(1))
-                .any(|(header, quote)| {
+                .find_map(|(header, quote)| {
                     let header = header.lines().last().unwrap_or_default();
-                    header.starts_with(&prefix)
+                    (header.starts_with(&prefix)
                         && header.contains(&timestamp)
-                        && header.ends_with(&digest)
-                        && quote.starts_with("> ")
+                        && header.ends_with(&digest))
+                    .then(|| quote.strip_prefix("> "))
+                    .flatten()
                 })
         });
-        if verified {
-            citations.push(serde_json::json!({"id":id,"url":url,"retrieved_at":at}));
+        if let Some(quote) = verified {
+            citations.push((
+                serde_json::json!({"id":id,"url":url,"retrieved_at":at}),
+                quote,
+            ));
         }
     }
     citations

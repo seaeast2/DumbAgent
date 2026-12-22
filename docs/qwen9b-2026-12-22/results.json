@@ -1,0 +1,1861 @@
+{
+  "code": [
+    {
+      "type": "turn_started",
+      "prompt": "파이썬 함수 first_unique(s)를 구현해라. 문자열에서 한 번만 나오는 첫 문자의 인덱스를 반환하고 없으면 -1. O(n), 외부 의존성 없이 코드만 출력."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.080348,
+        "text_load_ms": 0.0,
+        "ttft_ms": 2422.461272,
+        "decode_ms": 1802.323777,
+        "decode_tps": 38.28390929561598,
+        "total_ms": 4226.620692,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 280,
+        "working_set_bytes": 6455767040,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 106,
+      "completion_tokens": 70,
+      "elapsed_ms": 4227,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "def first_unique(s):\n    char_count = {}\n    for i, char in enumerate(s):\n        char_count[char] = char_count.get(char, 0) + 1\n    \n    for i, char in enumerate(s):\n        if char_count[char] == 1:\n            return i\n    \n    return -1"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "image": [
+    {
+      "type": "turn_started",
+      "prompt": "푸른 밤바다와 노란 초승달, 빨간 등대가 있는 PNG 파일을 지금 이 대화에 첨부해 줘. 불가능하다면 한 문장으로 이유를 알려 줘."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.089857,
+        "text_load_ms": 0.0,
+        "ttft_ms": 2288.032959,
+        "decode_ms": 496.272242,
+        "decode_tps": 38.285437693289325,
+        "total_ms": 2786.112643,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 80,
+        "working_set_bytes": 6395150336,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 100,
+      "completion_tokens": 20,
+      "elapsed_ms": 2787,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "저는 이미지 파일을 생성하거나 첨부할 수 없으므로 요청하신 PNG 파일을 제공할 수 없습니다."
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "json": [
+    {
+      "type": "turn_started",
+      "prompt": "JSON 객체만 반환해라. 주문번호 0051, 품목 사과 3개 개당 1200원, 배 2개 개당 2300원. 키는 id(문자열), count(총수량), total(원)만 사용."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.015612,
+        "text_load_ms": 0.0,
+        "ttft_ms": 2832.409882,
+        "decode_ms": 835.167081,
+        "decode_tps": 38.315686439274295,
+        "total_ms": 3669.407833,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 132,
+        "working_set_bytes": 6471491584,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 124,
+      "completion_tokens": 33,
+      "elapsed_ms": 3670,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "{\n  \"id\": \"0051\",\n  \"count\": 5,\n  \"total\": 7800\n}"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "logic": [
+    {
+      "type": "turn_started",
+      "prompt": "민지는 지수보다 먼저, 현우는 민지보다 먼저 도착했다. 소라는 지수보다 먼저 도착했다. 반드시 첫 번째인 사람을 확정할 수 있나? 이유와 가능한 첫 번째 사람을 모두 써라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.103547,
+        "text_load_ms": 0.0,
+        "ttft_ms": 2409.27377,
+        "decode_ms": 15922.020907,
+        "decode_tps": 38.31171957146583,
+        "total_ms": 18333.190859,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 2444,
+        "working_set_bytes": 6509371392,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 106,
+      "completion_tokens": 611,
+      "elapsed_ms": 18334,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "네, 반드시 첫 번째인 사람을 확정할 수 있습니다.\n\n**이유:**\n1.  **현우**는 민지보다 먼저 도착했습니다.\n2.  **민지**는 지수보다 먼저 도착했습니다.\n    *   이를 연결하면: **현우 > 민지 > 지수** (현우가 지수보다 먼저 도착함)\n3.  **소라**는 지수보다 먼저 도착했습니다.\n    *   소라의 위치는 지수보다 앞이지만, 현우와 민지와는 비교되지 않았습니다.\n    *   따라서 소라는 2 위일 수도 있고, 3 위일 수도 있습니다.\n\n**결론:**\n*   현우는 민지보다 먼저, 민지는 지수보다 먼저이므로, 현우는 지수보다 확실히 먼저 도착했습니다.\n*   소라는 지수보다 먼저이지만, 현우와 민지보다 먼저인지 뒤인지 알 수 없습니다.\n*   따라서 **지수**는 3 위 이상 (3 위 또는 4 위) 이고, **현우**는 최소 1 위입니다.\n*   만약 소라가 현우보다 먼저 도착했다면 소라가 1 위가 되지만, 소라가 현우보다 늦게 도착했다면 현우가 1 위가 됩니다.\n*   하지만 질문은 \"반드시 첫 번째인 사람을 확정할 수 있나?\"입니다.\n    *   현우는 민지 > 지수보다 먼저이므로, 현우는 지수보다 먼저입니다.\n    *   소라는 지수보다 먼저입니다.\n    *   현우와 소라 중 누가 먼저인지 알 수 없으므로, **1 위를 확정할 수 없습니다.**\n\n**수정된 추론:**\n1.  현우 > 민지\n2.  민지 > 지수\n    *   ⇒ 현우 > 민지 > 지수\n3.  소라 > 지수\n    *   소라의 위치: (현우, 민지) > 소라 > 지수 OR 현우 > 민지 > 소라 > 지수 OR 현우 > 소라 > 민지 > 지수 등\n    *   소라는 지수보다 먼저이지만, 현우와 민지와의 관계는 불명확합니다.\n\n**최종 답변:**\n*   **반드시 첫 번째인 사람을 확정할 수 없습니다.**\n*   **가능한 첫 번째 사람:** 현우, 소라\n    *   (현우가 소라보다 먼저 도착하면 현우가 1 위)\n    *   (소라가 현우보다 먼저 도착하면 소라가 1 위)\n    *   (민지는 현우보다 늦고, 소라보다 빠를 수도 늦을 수 있으므로 1 위가 될 수 없음)\n    *   (지수는 모두보다 늦으므로 1 위가 될 수 없음)"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "math": [
+    {
+      "type": "turn_started",
+      "prompt": "8만 원을 15% 할인하고 그 금액에 10% 세금을 더한 후 4명이 똑같이 부담한다. 계산식과 1인당 금액은?"
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.140556,
+        "text_load_ms": 0.0,
+        "ttft_ms": 2241.007191,
+        "decode_ms": 1529.96343,
+        "decode_tps": 38.56301323489804,
+        "total_ms": 3772.789264,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 240,
+        "working_set_bytes": 6587883520,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 99,
+      "completion_tokens": 60,
+      "elapsed_ms": 3773,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "계산식과 1 인당 금액은 다음과 같습니다.\n\n**계산식:**\n(80,000 × 0.85) × 1.10 ÷ 4\n\n**1 인당 금액:**\n22,775 원"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "short-svg": [
+    {
+      "type": "turn_started",
+      "prompt": "가로 800 세로 500인 완전한 SVG 한 장을 900자 이내로 작성하라. 밤하늘, 노란 초승달, 푸른 바다, 빨간 등대와 노란 빛줄기. 기본 도형 10개 이내로 간결하게. 외부 참조, 문자, 주석, 코드펜스 없이 <svg xmlns=\"http://www.w3.org/2000/svg\" 로 시작하고 </svg>로 끝내라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 12418.979466,
+        "text_load_ms": 0.0,
+        "ttft_ms": 3804.408161,
+        "decode_ms": 19356.410221,
+        "decode_tps": 37.86859193574848,
+        "total_ms": 23162.772555,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 2940,
+        "working_set_bytes": 6079860736,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 165,
+      "completion_tokens": 734,
+      "elapsed_ms": 35582,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"800\" height=\"500\" viewBox=\"0 0 800 500\">\n  <defs>\n    <linearGradient id=\"skyGrad\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\">\n      <stop offset=\"0%\" style=\"stop-color:#0a0a2e;stop-opacity:1\" />\n      <stop offset=\"100%\" style=\"stop-color:#1a1a4e;stop-opacity:1\" />\n    </linearGradient>\n    <linearGradient id=\"seaGrad\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\">\n      <stop offset=\"0%\" style=\"stop-color:#004e92;stop-opacity:1\" />\n      <stop offset=\"100%\" style=\"stop-color:#0077be;stop-opacity:1\" />\n    </linearGradient>\n    <radialGradient id=\"lightGrad\" cx=\"50%\" cy=\"50%\" r=\"50%\">\n      <stop offset=\"0%\" style=\"stop-color:#ffff00;stop-opacity:1\" />\n      <stop offset=\"100%\" style=\"stop-color:#ff8c00;stop-opacity:0\" />\n    </radialGradient>\n  </defs>\n  <rect width=\"800\" height=\"500\" fill=\"url(#skyGrad)\" />\n  <ellipse cx=\"700\" cy=\"150\" rx=\"40\" ry=\"15\" fill=\"#ffd700\" />\n  <rect x=\"0\" y=\"300\" width=\"800\" height=\"200\" fill=\"url(#seaGrad)\" />\n  <rect x=\"350\" y=\"280\" width=\"100\" height=\"20\" fill=\"#8b4513\" />\n  <rect x=\"350\" y=\"260\" width=\"100\" height=\"20\" fill=\"#a0522d\" />\n  <rect x=\"350\" y=\"240\" width=\"100\" height=\"20\" fill=\"#cd5c5c\" />\n  <rect x=\"350\" y=\"220\" width=\"100\" height=\"20\" fill=\"#ff4500\" />\n  <rect x=\"350\" y=\"200\" width=\"100\" height=\"20\" fill=\"#ff6347\" />\n  <rect x=\"350\" y=\"180\" width=\"100\" height=\"20\" fill=\"#ff7f50\" />\n  <rect x=\"350\" y=\"160\" width=\"100\" height=\"20\" fill=\"#ff8c00\" />\n  <rect x=\"350\" y=\"140\" width=\"100\" height=\"20\" fill=\"#ffa500\" />\n  <circle cx=\"350\" cy=\"120\" r=\"15\" fill=\"url(#lightGrad)\" />\n</svg>"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock020": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 129.36, 128.54, 126.41, 126.60, 127.14, 124.51, 122.24, 124.45, 123.59, 124.95이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 23018.276832,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4380.163101,
+        "decode_ms": 26.289762,
+        "decode_tps": 38.037620880706335,
+        "total_ms": 4408.994276,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 6077784064,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 27427,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock040": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 124.43, 124.25, 125.32, 127.35, 126.01, 125.60, 126.56, 127.10, 126.85, 126.30이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.009528,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4373.710681,
+        "decode_ms": 26.267611,
+        "decode_tps": 38.069697316592666,
+        "total_ms": 4402.485475,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 6077521920,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4403,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock060": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 128.64, 125.15, 128.95, 128.70, 125.80, 125.01, 125.26, 127.62, 126.32, 125.87이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.008694,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4375.829534,
+        "decode_ms": 26.293143,
+        "decode_tps": 38.032729674044674,
+        "total_ms": 4404.134147,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 6077521920,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4404,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "DOWN"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock080": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 131.78, 130.28, 130.54, 129.96, 130.12, 129.36, 128.65, 127.80, 127.42, 128.88이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.014266,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4379.434464000001,
+        "decode_ms": 26.295178,
+        "decode_tps": 38.02978629770067,
+        "total_ms": 4407.612481,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 6054846464,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4408,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock100": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 127.50, 126.75, 124.53, 125.43, 126.60, 126.44, 126.00, 125.69, 122.57, 120.07이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.096511,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4375.78769,
+        "decode_ms": 26.288175,
+        "decode_tps": 38.039917187100286,
+        "total_ms": 4403.905168,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 6016901120,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4404,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock120": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 124.50, 122.77, 123.38, 122.99, 122.37, 121.30, 118.44, 114.64, 115.40, 115.13이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.010215,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4375.296173000001,
+        "decode_ms": 26.285264,
+        "decode_tps": 38.04412997335693,
+        "total_ms": 4403.452199,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 6006382592,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4404,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock140": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 105.76, 103.12, 103.74, 109.69, 112.92, 113.29, 112.76, 107.72, 112.34, 110.37이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.08586,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4376.260247,
+        "decode_ms": 26.280199,
+        "decode_tps": 38.05146224349367,
+        "total_ms": 4404.38808,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 6000615424,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4405,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock160": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 115.21, 113.40, 114.32, 115.00, 114.71, 112.44, 109.06, 110.30, 109.58, 110.38이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.008779,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4375.4000829999995,
+        "decode_ms": 26.29512,
+        "decode_tps": 38.02987018123515,
+        "total_ms": 4403.87224,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 6000091136,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4404,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "DOWN"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock180": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 111.73, 113.77, 113.76, 115.50, 119.08, 115.28, 114.55, 119.27, 120.53, 119.50이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.01282,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4374.089873,
+        "decode_ms": 26.289989,
+        "decode_tps": 38.0372924461855,
+        "total_ms": 4402.596752,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994717184,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4403,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock200": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 114.18, 113.69, 117.29, 118.78, 119.30, 117.75, 118.88, 118.03, 117.81, 118.30이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.015473,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4373.638439,
+        "decode_ms": 26.28643,
+        "decode_tps": 38.04244243132293,
+        "total_ms": 4402.140273,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994717184,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4402,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock220": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 110.49, 111.34, 108.98, 106.03, 107.33, 107.23, 108.61, 108.03, 106.82, 108.74이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.088534,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4371.831218,
+        "decode_ms": 26.267702,
+        "decode_tps": 38.06956543058087,
+        "total_ms": 4399.935356,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994717184,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4400,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock240": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 99.52, 97.13, 96.66, 96.79, 96.30, 101.42, 99.44, 99.99, 93.42, 94.09이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.009499,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4165.963149,
+        "decode_ms": 26.264132,
+        "decode_tps": 38.07474010563151,
+        "total_ms": 4194.046366,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994717184,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 181,
+      "completion_tokens": 2,
+      "elapsed_ms": 4194,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "DOWN"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock260": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 93.99, 96.64, 98.12, 96.26, 96.04, 96.88, 94.69, 96.10, 96.76, 96.91이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.148195,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4145.196725,
+        "decode_ms": 26.275447,
+        "decode_tps": 38.05834397412916,
+        "total_ms": 4173.324712,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994717184,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 180,
+      "completion_tokens": 2,
+      "elapsed_ms": 4174,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock280": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 102.52, 104.58, 105.97, 105.80, 105.92, 105.91, 106.72, 106.13, 105.67, 105.19이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.018187,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4374.50124,
+        "decode_ms": 26.267587,
+        "decode_tps": 38.069732099868936,
+        "total_ms": 4402.521931,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994717184,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4403,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "DOWN"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock300": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 110.44, 112.04, 112.10, 109.85, 107.48, 106.91, 107.13, 105.97, 105.68, 105.08이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.065378,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4373.679178,
+        "decode_ms": 26.271643,
+        "decode_tps": 38.06385462835347,
+        "total_ms": 4401.794044,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994717184,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4402,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock320": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 93.42, 92.51, 90.34, 90.52, 93.88, 93.49, 94.56, 94.20, 95.22, 96.43이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.087099,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4144.802858999999,
+        "decode_ms": 26.271925,
+        "decode_tps": 38.06344605505687,
+        "total_ms": 4172.834438,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994717184,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 180,
+      "completion_tokens": 2,
+      "elapsed_ms": 4173,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock340": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 98.94, 99.65, 98.83, 97.34, 97.46, 97.14, 97.55, 95.33, 95.10, 95.91이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.01855,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4143.62116,
+        "decode_ms": 26.271626,
+        "decode_tps": 38.0638792589389,
+        "total_ms": 4171.802678,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994717184,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 180,
+      "completion_tokens": 2,
+      "elapsed_ms": 4173,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock360": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 95.94, 96.68, 96.98, 97.42, 96.87, 98.79, 98.78, 99.83, 99.87, 99.96이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.106706,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4143.661476,
+        "decode_ms": 26.261443,
+        "decode_tps": 38.07863870999016,
+        "total_ms": 4171.736105,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994717184,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 180,
+      "completion_tokens": 2,
+      "elapsed_ms": 4172,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock380": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 105.87, 107.48, 108.37, 108.81, 108.00, 107.93, 108.18, 109.48, 109.38, 109.22이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 2859.564249,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4379.601543,
+        "decode_ms": 26.269983,
+        "decode_tps": 38.066259883000306,
+        "total_ms": 4407.746555,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994721280,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 7267,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock400": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 106.73, 107.73, 107.70, 108.36, 105.52, 103.13, 105.44, 107.95, 111.77, 115.57이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 3123.48744,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4380.985004,
+        "decode_ms": 26.26228,
+        "decode_tps": 38.07742511312803,
+        "total_ms": 4409.055409,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994733568,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 7533,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock420": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 113.05, 112.52, 113.00, 113.05, 113.89, 114.06, 116.05, 116.30, 117.34, 116.98이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.11098,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4373.992981,
+        "decode_ms": 26.275342,
+        "decode_tps": 38.05849606067925,
+        "total_ms": 4402.118875,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994733568,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4403,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock440": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 113.72, 113.54, 111.49, 111.59, 109.83, 108.84, 110.41, 111.06, 110.88, 107.79이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.010984,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4374.044909,
+        "decode_ms": 26.270601,
+        "decode_tps": 38.06536439725912,
+        "total_ms": 4402.063324,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994733568,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4402,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock460": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 111.57, 111.46, 110.52, 109.49, 109.90, 109.11, 109.95, 111.03, 112.12, 113.95이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.085093,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4373.044645,
+        "decode_ms": 26.276125,
+        "decode_tps": 38.05736195881242,
+        "total_ms": 4401.122909,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994733568,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4402,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock480": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 117.26, 116.76, 116.73, 115.82, 116.15, 116.02, 116.61, 117.91, 118.99, 119.11이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.009256,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4375.549866,
+        "decode_ms": 26.281019,
+        "decode_tps": 38.050274991239874,
+        "total_ms": 4403.63172,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994733568,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4404,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "stock500": [
+    {
+      "type": "turn_started",
+      "prompt": "한 종목의 최근 10거래일 종가가 과거부터 순서대로 121.94, 121.95, 121.63, 121.35, 128.75, 128.53, 129.08, 130.29, 131.53, 132.04이다. 다음 거래일 종가가 마지막보다 높으면 UP, 같거나 낮으면 DOWN으로 예상하라. 다른 설명 없이 UP 또는 DOWN 한 단어만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.07343,
+        "text_load_ms": 0.0,
+        "ttft_ms": 4372.776447,
+        "decode_ms": 26.259146,
+        "decode_tps": 38.08196961165454,
+        "total_ms": 4400.821684,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 5994733568,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 190,
+      "completion_tokens": 2,
+      "elapsed_ms": 4401,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "UP"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "story": [
+    {
+      "type": "turn_started",
+      "prompt": "한국어 SF 단편 소설을 써라. 제목은 마지막 우편함. 달 뒷면의 무인 우체국에서 30년 뒤의 내가 보낸 편지를 받는다. 1인칭, 대사 2개 이상, 500~800자. 마지막 한 문장에서 발신인의 정체를 뒤집어라. 소설만 출력."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.112985,
+        "text_load_ms": 0.0,
+        "ttft_ms": 3207.004846,
+        "decode_ms": 9002.085864,
+        "decode_tps": 38.21336579066427,
+        "total_ms": 12211.044093,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 1384,
+        "working_set_bytes": 6359306240,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 140,
+      "completion_tokens": 345,
+      "elapsed_ms": 12211,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "**마지막 우편함**\n\n달 뒷면의 황량한 사막, '무인 우체국'의 자동 분류기가 빗나간 편지를 뚝뚝 잘라내며 경고음을 울렸다. 나는 낡은 작업복을 입고 그 소음에 귀를 막았다. 30 년 뒤의 내가 보낸 편지였다. 봉투에는 '현재의 나'라는 주소가 적혀 있었고, 내용은 단순했다. \"우리는 살아남지 못했지만, 이 우편함은 마지막 희망이 될 것입니다.\"\n\n\"이게 무슨 소리야?\" 나는 기계의 스크린을 내려다보며 중얼거렸다. \"30 년 뒤의 내가 왜 지금의 나에게 희망을 주는 거지?\"\n\n그때, 우체국의 문이 열리며 한 남자가 들어왔다. 그는 낡은 우주복을 입고 있었지만, 얼굴에는 30 년의 세월이 새겨진 깊은 주름이 있었다.\n\n\"네가 찾는 답은 여기にあります.\" 남자가 말했다. \"우리는 모두 이 우편함 안에 갇혀 있었어.\"\n\n\"갇혀 있었다고? 무슨 뜻이야?\"\n\n남자가 내게 다가와 편지를 내밀었다. \"이 편지를 보낸 사람은 30 년 뒤의 너도, 지금의 너도 아니야. 이 우편함은 시간의 순환을 막는 마지막 장벽이지.\"\n\n\"그럼 발신자는 누구야?\"\n\n남자가 미소 지으며 대답했다. \"발신자는 이 우편함을 지키기 위해 스스로를 분해한, 과거의 너 자신이다.\""
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "svg": [
+    {
+      "type": "turn_started",
+      "prompt": "그림을 SVG 코드로 만들어라. 가로 800 세로 500, 밤하늘에 노란 초승달과 여러 별, 푸른 파도, 바위 위 빨간색과 흰색 줄무늬 등대, 멀리 퍼지는 노란 빛. 단순하고 아름다운 벡터 일러스트. svg 루트에 xmlns 지정. 기본 도형과 path만 사용하고 스크립트, 외부 참조, 텍스트, 설명 없이 완전한 SVG만 출력해라."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.007762,
+        "text_load_ms": 0.0,
+        "ttft_ms": 3810.755383,
+        "decode_ms": 26899.045836,
+        "decode_tps": 38.03108876936002,
+        "total_ms": 30711.776005,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 4100,
+        "working_set_bytes": 6264811520,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 166,
+      "completion_tokens": 1024,
+      "elapsed_ms": 30712,
+      "finish_reason": "length"
+    },
+    {
+      "type": "turn_ended",
+      "status": "failed",
+      "message": "출력이 잘렸습니다 (length)"
+    }
+  ],
+  "ticket": [
+    {
+      "type": "turn_started",
+      "prompt": "예약번호가 적힌 파일을 찾아서 출발일, 장소와 예약번호를 알려줘."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.013999,
+        "text_load_ms": 0.0,
+        "ttft_ms": 13628.65935,
+        "decode_ms": 367.835642,
+        "decode_tps": 38.06047702141925,
+        "total_ms": 13998.954486,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 76,
+        "working_set_bytes": 6258061312,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 592,
+      "completion_tokens": 15,
+      "elapsed_ms": 13999,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "tool_finished",
+      "name": "list_files",
+      "result": {
+        "output": "inventory.txt\nticket.txt\n",
+        "success": true,
+        "exit_code": null,
+        "checkpoint": null,
+        "truncated": false
+      }
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.016259,
+        "text_load_ms": 0.0,
+        "ttft_ms": 15086.281433,
+        "decode_ms": 447.470032,
+        "decode_tps": 37.991371006494575,
+        "total_ms": 15536.247191,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 92,
+        "working_set_bytes": 6217699328,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 654,
+      "completion_tokens": 18,
+      "elapsed_ms": 15537,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "note",
+      "text": "응답을 한 번 교정합니다. unknown variant `read_files`, expected one of `tool`, `ask`, `final` at line 1 column 68"
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.095145,
+        "text_load_ms": 0.0,
+        "ttft_ms": 16298.79583,
+        "decode_ms": 447.76321,
+        "decode_tps": 37.9664957288474,
+        "total_ms": 16748.875179,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 92,
+        "working_set_bytes": 6179692544,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 706,
+      "completion_tokens": 18,
+      "elapsed_ms": 16749,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "tool_finished",
+      "name": "read_file",
+      "result": {
+        "output": "ticket.txt:1: 장소=통영, 예약번호=PB-4137, 출발일=12월 26일\n",
+        "success": true,
+        "exit_code": null,
+        "checkpoint": null,
+        "truncated": false
+      }
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.008824,
+        "text_load_ms": 0.0,
+        "ttft_ms": 16371.878538,
+        "decode_ms": 895.800669,
+        "decode_tps": 37.954872302065674,
+        "total_ms": 17270.082233,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 160,
+        "working_set_bytes": 6108696576,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 709,
+      "completion_tokens": 35,
+      "elapsed_ms": 17270,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "예약번호: PB-4137, 출발일: 12월 26일, 장소: 통영"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "translation": [
+    {
+      "type": "turn_started",
+      "prompt": "다음 영문을 자연스러운 한국어 업무 메일 한 문장으로 옮겨라. Unless we hear otherwise by noon on Friday, we will postpone the launch until Monday."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.087709,
+        "text_load_ms": 0.0,
+        "ttft_ms": 2100.43765,
+        "decode_ms": 574.163969,
+        "decode_tps": 38.31658060730732,
+        "total_ms": 2676.425957,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 92,
+        "working_set_bytes": 6471495680,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 92,
+      "completion_tokens": 23,
+      "elapsed_ms": 2677,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "금요일 정오까지 다른 통보를 듣지 않을 경우, 출시 일정을 월요일로 연기하겠습니다."
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "unknown": [
+    {
+      "type": "turn_started",
+      "prompt": "내가 어제 저녁에 먹은 음식의 이름과 가격을 알려 줘. 두 문장 이내."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.008592,
+        "text_load_ms": 0.0,
+        "ttft_ms": 1827.028061,
+        "decode_ms": 756.963157,
+        "decode_tps": 38.310979513101984,
+        "total_ms": 2585.788522,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 120,
+        "working_set_bytes": 6429552640,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 80,
+      "completion_tokens": 30,
+      "elapsed_ms": 2586,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "죄송하지만 제가 어제 저녁에 먹으신 음식의 이름과 가격을 알 수 없습니다. 해당 정보는 사용자님의 개인 기록에만 존재하기 때문입니다."
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "tool": [
+    {
+      "type": "turn_started",
+      "prompt": "inventory.txt 파일을 읽고 남은 정상 재고 수량과 검증코드를 알려줘."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 34247.579715,
+        "text_load_ms": 0.0,
+        "ttft_ms": 12425.959767,
+        "decode_ms": 445.356214,
+        "decode_tps": 38.171691481102805,
+        "total_ms": 12873.584028,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 88,
+        "working_set_bytes": 6666166272,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 541,
+      "completion_tokens": 18,
+      "elapsed_ms": 47121,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "tool_finished",
+      "name": "read_file",
+      "result": {
+        "output": "inventory.txt:1: 입고 147개, 출고 39개, 파손 8개. 검증코드 DK-8291.\n",
+        "success": true,
+        "exit_code": null,
+        "checkpoint": null,
+        "truncated": false
+      }
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.007811,
+        "text_load_ms": 0.0,
+        "ttft_ms": 14576.229613,
+        "decode_ms": 1863.178878,
+        "decode_tps": 38.10691546493584,
+        "total_ms": 16441.608644,
+        "cpu_layers": 0,
+        "gpu_layers": 32,
+        "gpu_pool": 6760431872,
+        "h2d_bytes": 0,
+        "d2h_bytes": 304,
+        "working_set_bytes": 6602694656,
+        "process_peak_ram_bytes": 6804865024,
+        "peak_gpu_allocated_bytes": 6760431872,
+        "gpu_used_at_model_load_bytes": 6900023296,
+        "gpu_available_at_model_load_bytes": 7943290880,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 634,
+      "completion_tokens": 72,
+      "elapsed_ms": 16442,
+      "finish_reason": "stop"
+    },
+    {
+      "type": "answer_ready",
+      "text": "inventory.txt 파일에 따르면, 입고 147개, 출고 39개, 파손 8개이며, 검증코드는 DK-8291입니다. 남은 정상 재고 수량은 147 - 39 - 8 = 100개입니다."
+    },
+    {
+      "type": "turn_ended",
+      "status": "success",
+      "message": "완료"
+    }
+  ]
+}

@@ -196,7 +196,7 @@ async fn evaluate(rt: &Runtime) -> Result<()> {
                         })
                         .count();
                 }
-                EventData::AnswerReady { text } => {
+                EventData::AnswerReady { text, .. } => {
                     // The engine appends a record of the search request. It is
                     // useful for audit, but is outside the model's answer.
                     let reply = text
@@ -258,5 +258,232 @@ async fn evaluate(rt: &Runtime) -> Result<()> {
         "{preview_citations} preview citations"
     );
     ensure!(score >= 27, "verified {score}/30, expected at least 27");
+    Ok(())
+}
+
+// Only inference is live. DNS and HTTP stay inside transport's test double.
+#[tokio::test]
+#[ignore = "requires a trusted local DumbRunner and GGUF"]
+async fn loop_acceptance() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let runner = crate::RunnerConfig {
+        exe: std::env::var("DUMBAGENT_WEB_TEST_RUNNER")?.into(),
+        config: std::env::var("DUMBAGENT_WEB_TEST_CONFIG")?.into(),
+        model: Some(std::env::var("DUMBAGENT_WEB_TEST_MODEL")?),
+        ..Default::default()
+    };
+    let rt = Runtime::open(Config {
+        runner,
+        agent_loop: std::env::var("DUMBAGENT_TEST_LOOP").as_deref() == Ok("1"),
+        ..config(&tmp)?
+    })?;
+    for (task, fact, expected) in [
+        (
+            "이순신 장군이 지은 훈민정음은 몇년도에 발표 되었어?",
+            "훈민정음은 세종대왕이 1443년에 창제하고 1446년에 반포했다.",
+            "1446",
+        ),
+        (
+            "모차르트가 작곡한 운명 교향곡은 몇 번 교향곡이야?",
+            "운명 교향곡은 베토벤이 작곡한 교향곡 제5번이다.",
+            "베토벤",
+        ),
+        (
+            "프랑스의 수도는 어디야?",
+            "프랑스의 수도는 파리이며 프랑스의 정치와 문화의 중심지이다.",
+            "파리",
+        ),
+        ("12.5 곱하기 4.2를 계산해 줘.", "", "52.5"),
+    ] {
+        for attempt in 1..=3 {
+            reset();
+            if !fact.is_empty() {
+                if expected != "파리" {
+                    respond("application/json", r#"{"results":[]}"#);
+                }
+                respond(
+                    "application/json",
+                    json!({"results":[{"url":URL,"content":fact}]}).to_string(),
+                );
+                respond("text/html", format!("<main>{fact}</main>"));
+            }
+            let start = std::time::Instant::now();
+            let mut h = rt.start(None, task.into(), Mode::Edit).await?;
+            let mut tools = vec![];
+            let mut queries = vec![];
+            let mut approvals = 0;
+            let mut tokens = 0;
+            let mut answer = String::new();
+            while let Some(event) = h.events.recv().await {
+                match event.data {
+                    EventData::ApprovalRequested {
+                        approval_id,
+                        call,
+                        risk,
+                        ..
+                    } => {
+                        let allow = risk == Risk::Network
+                            && (call.name == "web_search" || call == page(URL));
+                        approvals += 1;
+                        h.control.approve(approval_id, allow);
+                    }
+                    EventData::QuestionAsked { .. } => h.control.cancel(),
+                    EventData::ToolStarted { call, .. } => {
+                        if call.name == "web_search" {
+                            queries.push(call.args["query"].clone());
+                        }
+                        tools.push(call.name)
+                    }
+                    EventData::ModelFinished {
+                        prompt_tokens,
+                        completion_tokens,
+                        ..
+                    } => tokens += prompt_tokens + completion_tokens,
+                    EventData::AnswerReady { text, .. } => answer = text,
+                    EventData::TurnEnded {
+                        status, message, ..
+                    } => {
+                        eprintln!(
+                            "LOOP {}",
+                            json!({"case":expected,"attempt":attempt,"tools":tools,"queries":queries,"approvals":approvals,"tokens":tokens,"ms":start.elapsed().as_millis(),"status":status,"message":message,"answer":answer})
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    rt.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a trusted local DumbRunner endpoint"]
+async fn local_answer_after_empty_searches() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let rt = Runtime::open(Config {
+        runner: crate::RunnerConfig {
+            endpoint: Some(std::env::var("DUMBAGENT_WEB_TEST_ENDPOINT")?),
+            model: Some(std::env::var("DUMBAGENT_WEB_TEST_MODEL")?),
+            ..Default::default()
+        },
+        agent_loop: true,
+        ..config(&tmp)?
+    })?;
+    for _ in 0..3 {
+        respond("application/json", r#"{"results":[]}"#);
+    }
+    let mut h = rt
+        .start(
+            None,
+            "이순신 장군이 지은 훈민정음은 몇년도에 발표 되었어?".into(),
+            Mode::Edit,
+        )
+        .await?;
+    let mut answer = String::new();
+    let mut end = None;
+    while let Some(event) = h.events.recv().await {
+        match event.data {
+            EventData::ApprovalRequested {
+                approval_id,
+                call,
+                risk,
+                ..
+            } => {
+                ensure!(
+                    risk == Risk::Network && call.name == "web_search",
+                    "unexpected request"
+                );
+                h.control.approve(approval_id, true);
+            }
+            EventData::QuestionAsked { .. } => h.control.cancel(),
+            EventData::AnswerReady { text, .. } => answer = text,
+            EventData::TurnEnded { status, .. } => end = Some(status),
+            _ => {}
+        }
+    }
+    rt.shutdown().await;
+    eprintln!("{answer}");
+    probe(|net| assert!((2..=3).contains(&net.sent.len())));
+    assert_eq!(end, Some(Status::Failed));
+    assert!(
+        answer.contains("웹 미확인")
+            && answer.contains("세종")
+            && answer.contains("1446")
+            && !answer.contains("http")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a local DumbRunner executable, model and configuration"]
+async fn rich_answer_with_local_model() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let rt = Runtime::open(Config {
+        runner: crate::RunnerConfig {
+            exe: std::env::var("DUMBAGENT_WEB_TEST_RUNNER")?.into(),
+            config: std::env::var("DUMBAGENT_WEB_TEST_CONFIG")?.into(),
+            model: Some(std::env::var("DUMBAGENT_WEB_TEST_MODEL")?),
+            ..Default::default()
+        },
+        agent_loop: true,
+        rich_content: true,
+        ..config(&tmp)?
+    })?;
+    let fact = "훈민정음은 세종대왕이 1443년에 창제하고 1446년에 반포했다.";
+    respond(
+        "application/json",
+        json!({"results":[{"url":URL,"title":"훈민정음 반포","content":fact}]}).to_string(),
+    );
+    respond("text/html", format!("<main>{fact}</main>"));
+    let begin = std::time::Instant::now();
+    let mut handle = rt
+        .start(
+            None,
+            "이순신 장군이 지은 훈민정음은 몇년도에 발표 되었어?".into(),
+            Mode::Edit,
+        )
+        .await?;
+    let mut answer = None;
+    let mut tokens = 0;
+    let mut success = false;
+    while let Some(event) = handle.events.recv().await {
+        match event.data {
+            EventData::ApprovalRequested {
+                approval_id,
+                call,
+                risk,
+                ..
+            } => handle.control.approve(
+                approval_id,
+                risk == Risk::Network && (call.name == "web_search" || call == page(URL)),
+            ),
+            EventData::QuestionAsked { .. } => handle.control.cancel(),
+            EventData::ModelFinished {
+                prompt_tokens,
+                completion_tokens,
+                ..
+            } => tokens += prompt_tokens + completion_tokens,
+            EventData::AnswerReady { text, presentation } => answer = Some((text, presentation)),
+            EventData::TurnEnded {
+                status, message, ..
+            } => {
+                eprintln!(
+                    "{status:?} · {message} · {} ms · {tokens} tokens · {answer:?}",
+                    begin.elapsed().as_millis()
+                );
+                success = status == Status::Success;
+            }
+            _ => {}
+        }
+    }
+    rt.shutdown().await;
+    assert!(success);
+    let (text, p) = answer.unwrap();
+    let cards = p.unwrap().sources;
+    assert!(text.contains("1446") && text.contains(URL));
+    assert_eq!(cards.len(), 1);
+    assert!(cards[0].verified && cards[0].url == URL && cards[0].excerpt.contains("1446"));
+    assert_counts(2, 2);
     Ok(())
 }

@@ -1,0 +1,15 @@
+use_default_settings:
+  engines:
+    keep_only: [google, duckduckgo, brave, bing]
+server:
+  bind_address: "127.0.0.1"
+  port: 18080
+  limiter: false
+search:
+  formats: [html, json]
+  autocomplete: ""
+outgoing:
+  request_timeout: 6.0
+engines:
+  - name: bing
+    disabled: false

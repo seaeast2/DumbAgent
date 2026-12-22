@@ -262,7 +262,7 @@ async fn review_with_model(
                     EventData::QuestionAsked { .. } | EventData::ApprovalRequested { .. } => {
                         h.control.cancel()
                     }
-                    EventData::AnswerReady { text } => answer = text,
+                    EventData::AnswerReady { text, .. } => answer = text,
                     EventData::ToolFinished { result, .. } if result.success => {
                         evidence.push(result.output.chars().take(400).collect::<String>())
                     }

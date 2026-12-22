@@ -127,13 +127,15 @@ try {
         throw 'Diagnostic export failed integrity or privacy checks'
     }
     if ($Window) {
-        $probeLog = Join-Path $test 'gpui-smoke.log'
-        $probe = Start-Process -FilePath "$folder/dumbagent-desktop.exe" -ArgumentList '--smoke-test' -WorkingDirectory $workspace -PassThru -WindowStyle Hidden -RedirectStandardError $probeLog
-        # The in-app probe has a three-minute ceiling. Preserve its own report.
-        if (!$probe.WaitForExit(210000)) { $probe.Kill(); throw "Packaged GPUI smoke timed out. See $probeLog" }
-        $probe.WaitForExit()
-        if ($probe.ExitCode) { throw "Packaged GPUI smoke failed, exit $($probe.ExitCode). See $probeLog" }
-        Write-Host "GPUI smoke log $probeLog"
+        foreach ($probeName in @('smoke-test','smoke-test-rich')) {
+            $probeLog = Join-Path $test "gpui-$probeName.log"
+            $probe = Start-Process -FilePath "$folder/dumbagent-desktop.exe" -ArgumentList "--$probeName" -WorkingDirectory $workspace -PassThru -WindowStyle Hidden -RedirectStandardError $probeLog
+            # The in-app probe has a three-minute ceiling. Preserve its own report.
+            if (!$probe.WaitForExit(210000)) { $probe.Kill(); throw "Packaged GPUI smoke timed out. See $probeLog" }
+            $probe.WaitForExit()
+            if ($probe.ExitCode) { throw "Packaged GPUI smoke failed, exit $($probe.ExitCode). See $probeLog" }
+            Write-Host "GPUI smoke log $probeLog"
+        }
     }
     Write-Host "Verified $($checked.Count) file hashes, CLI search, history, summary, schedule status, backup, restore, fork and diagnostics. GPUI tested $([bool]$Window)."
 } finally {

@@ -860,7 +860,7 @@ impl Scheduler {
                 }
                 event = handle.events.recv() => {
                     match event.context("예약 작업 연결 종료")?.data {
-                        EventData::AnswerReady{text}=>job.answer_hash=Some(format!("{:x}",<sha2::Sha256 as sha2::Digest>::digest(text.as_bytes()))),
+                        EventData::AnswerReady{text,..}=>job.answer_hash=Some(format!("{:x}",<sha2::Sha256 as sha2::Digest>::digest(text.as_bytes()))),
                         EventData::ApprovalRequested {..} => break (State::Waiting, "사용자 승인 필요".into()),
                         EventData::QuestionAsked {..} => break (State::Waiting, "사용자 입력 필요".into()),
                         EventData::TurnEnded {status, message, ..} => return Ok(match status {

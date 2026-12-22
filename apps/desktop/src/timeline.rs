@@ -113,7 +113,7 @@ fn event_title(data: &EventData, recheck: bool) -> (String, u32) {
 fn body(data: &EventData) -> Option<&str> {
     match data {
         EventData::TurnStarted { prompt, .. } => Some(prompt),
-        EventData::AnswerReady { text }
+        EventData::AnswerReady { text, .. }
         | EventData::QuestionAsked { text, .. }
         | EventData::UserInput { text, .. } => Some(text),
 
@@ -375,7 +375,7 @@ impl Desktop {
                     event.data,
                     EventData::TurnStarted { .. } | EventData::UserInput { .. }
                 );
-                let content = if user {
+                let mut content = if user {
                     div().child(text.to_owned())
                 } else if let Some(summary) =
                     evidence::answer(event, &self.log[..page.start + index])
@@ -386,6 +386,20 @@ impl Desktop {
                 } else {
                     div().child(text.to_owned())
                 };
+                if let EventData::AnswerReady {
+                    presentation: Some(p),
+                    ..
+                } = &event.data
+                {
+                    if self.config.rich_content {
+                        content = content.child(self.rich_cards(event, p, cx));
+                    } else {
+                        let extra = p.text_fallback(text);
+                        if !extra.is_empty() {
+                            content = content.child(label(extra));
+                        }
+                    }
+                }
                 let contract = match &event.data {
                     EventData::TurnStarted { contract, .. }
                     | EventData::UserInput { contract, .. } => contract.as_ref(),
@@ -538,8 +552,16 @@ impl Desktop {
         if let Some(event) = self.log.iter().find(|event| event.seq == seq) {
             let text = detail(event, self.needs_recheck(event));
             cx.write_to_clipboard(ClipboardItem::new_string(
-                if matches!(event.data, EventData::AnswerReady { .. }) {
-                    panels::plain(&text)
+                if let EventData::AnswerReady { presentation, .. } = &event.data {
+                    let mut answer = panels::plain(&text);
+                    if let Some(p) = presentation {
+                        let extra = p.text_fallback(&answer);
+                        if !extra.is_empty() {
+                            answer.push('\n');
+                            answer.push_str(&extra);
+                        }
+                    }
+                    answer
                 } else {
                     text
                 },

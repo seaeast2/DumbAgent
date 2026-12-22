@@ -1,6 +1,10 @@
 //! Shared execution contract. Neither the UI nor a model can authorize a tool.
+mod agent_loop;
+pub use agent_loop::ToolFailure;
 mod engine;
+mod presentation;
 mod privacy;
+pub use presentation::{DisplayOptions, Photo, Presentation, SourceCard};
 mod prompt;
 mod repair;
 mod schema;
@@ -231,6 +235,12 @@ pub enum EventData {
     },
     AnswerReady {
         text: String,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "presentation::decode"
+        )]
+        presentation: Option<Presentation>,
     },
     Note {
         text: String,

@@ -55,7 +55,9 @@ PYTHON
 fi
 if [[ -n ${WAYLAND_DISPLAY:-} || -n ${DISPLAY:-} ]]; then
     timeout 45 "$root/dumbagent-desktop" --smoke-test
+    timeout 45 "$root/dumbagent-desktop" --smoke-test-rich
     if [[ -n ${WAYLAND_DISPLAY:-} && -n ${DISPLAY:-} ]]; then
         env -u WAYLAND_DISPLAY timeout 45 "$root/dumbagent-desktop" --smoke-test
+        env -u WAYLAND_DISPLAY timeout 45 "$root/dumbagent-desktop" --smoke-test-rich
     fi
 fi

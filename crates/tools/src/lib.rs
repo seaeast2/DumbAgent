@@ -1,5 +1,6 @@
 //! Bounded workspace tools. Only the agent core decides whether to approve a proposal.
 mod batch;
+mod calculator;
 mod edit;
 mod lsp;
 mod process;
@@ -47,6 +48,9 @@ pub struct LocalTools {
 )]
 enum Action {
     ListFiles {},
+    Calculator {
+        expression: String,
+    },
     FindSymbol {
         name: String,
         path: Option<String>,
@@ -242,6 +246,7 @@ impl ToolExecutor for LocalTools {
     }
     fn specs(&self) -> Vec<ToolSpec> {
         let mut specs:Vec<_> = [
+            ("calculator", r#"정확한 사칙연산 {"expression":"(120+30)*0.9"} 숫자, 소수점, + - * / ( ) %만 허용. 15%는 0.15"#, Risk::Read),
             ("list_files", "List workspace files {}", Risk::Read),
             ("find_symbol", r#"Definitions, references and syntax errors {"name":"parse_config","path":"src/lib.rs"} (path optional)"#, Risk::Read),
             ("recovery_status", "Inspect interrupted changes {}", Risk::Read),
@@ -371,6 +376,9 @@ impl LocalTools {
             }
             Action::ReadFiles { paths } => tools.read_files(&paths, &cancel),
             Action::SearchText { query } => tools.scan(Some(query), cancel),
+            Action::Calculator { expression } => {
+                Ok(ToolResult::ok(calculator::calculate(&expression)?))
+            }
             Action::ListFiles {} => tools.scan(None, cancel),
             Action::ApplyPatch { .. } | Action::CreateFile { .. } => tools.apply(
                 &action,

@@ -27,6 +27,7 @@ impl ToolSpec {
         match self.name.as_str() {
             "list_files" | "git_diff" | "git_status" | "git_log" | "list_notes"
             | "worktree_create" | "worktree_status" | "recovery_status" => object(&[], json!({})),
+            "calculator" => object(&["expression"], json!({"expression":text(1,256)})),
             "search_text" => object(&["query"], json!({"query":text(1,512)})),
             "find_symbol" => object(&["name"], json!({"name":text(1,512),"path":file()})),
             "read_file" => object(

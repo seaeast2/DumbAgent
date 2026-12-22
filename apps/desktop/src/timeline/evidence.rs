@@ -297,7 +297,7 @@ impl Evidence {
 /// A direct /tool call repeats the tool output verbatim as its answer. Leave
 /// ordinary model answers intact, even if they happen to contain JSON.
 pub(super) fn answer(event: &Event, log: &[Event]) -> Option<String> {
-    let EventData::AnswerReady { text } = &event.data else {
+    let EventData::AnswerReady { text, .. } = &event.data else {
         return None;
     };
     let tool = log

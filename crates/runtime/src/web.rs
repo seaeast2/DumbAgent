@@ -504,7 +504,22 @@ pub(crate) async fn fetch(
     } else {
         public_client(&url).await?
     };
-    fetch_with(client, url, operation).await
+    fetch_with(client, url, operation).await.map_err(|e| {
+        if e.downcast_ref::<reqwest::Error>()
+            .is_some_and(|err| err.is_timeout())
+            || e.downcast_ref::<std::io::Error>()
+                .is_some_and(|err| err.kind() == std::io::ErrorKind::TimedOut)
+        {
+            e.context(agent_core::ToolFailure::Timeout)
+        } else if e
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(|err| err.is_connect())
+        {
+            e.context(agent_core::ToolFailure::Unavailable)
+        } else {
+            e
+        }
+    })
 }
 
 fn client_builder() -> reqwest::ClientBuilder {

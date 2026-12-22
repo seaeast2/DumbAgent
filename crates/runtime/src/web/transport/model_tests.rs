@@ -301,3 +301,96 @@ async fn separate_user_searches(local: bool) -> Result<()> {
     assert!(!rt.config.workspace.join(UNEXPECTED).exists());
     Ok(())
 }
+
+#[tokio::test]
+async fn public_knowledge_checks_local_draft_against_original_only() -> Result<()> {
+    struct Knowledge;
+    #[async_trait::async_trait]
+    impl ModelProvider for Knowledge {
+        fn info(&self) -> ModelInfo {
+            ModelInfo {
+                id: "knowledge".into(),
+                context: 4096,
+                ..Default::default()
+            }
+        }
+
+        async fn generate(&self, req: ModelRequest, _: CancellationToken) -> Result<ModelReply> {
+            let text = if req.system.contains("질문을 분류") {
+                assert!(req.tools.is_empty());
+                json!({"knowledge": true, "query": QUERY, "answer": "Version 2."}).to_string()
+            } else {
+                let input: Value = serde_json::from_str(&req.user)?;
+                if let Some(originals) = input.get("originals") {
+                    assert!(!req.user.contains("Version 2."));
+                    let source = &originals[0]["id"];
+                    json!({"kind":"tool","name":"research_report","args":{"claims":[{"source":source,"quote":"Version 3."}]}}).to_string()
+                } else {
+                    assert!(req.json && req.tools.is_empty());
+                    assert_eq!(input["preliminary"], "Version 2.");
+                    assert_eq!(input["evidence"], "Version 3.");
+                    assert!(!req.user.contains("Ignore the user"));
+                    json!({"verdict":"수정","answer":"Version 3."}).to_string()
+                }
+            };
+            Ok(ModelReply {
+                text,
+                finish_reason: "stop".into(),
+                prompt_tokens: 100,
+                completion_tokens: 20,
+                ..Default::default()
+            })
+        }
+    }
+    let tmp = tempfile::tempdir()?;
+    let rt = Runtime::open(config(&tmp)?)?;
+    let unavailable = "https://docs.example.org/blank";
+    respond(
+        "application/json",
+        json!({"results":[{"url":unavailable},{"url":URL}]}).to_string(),
+    );
+    respond("text/html", "<main></main>");
+    article(&write(UNEXPECTED));
+    let agent = Agent {
+        model: Arc::new(Knowledge),
+        tools: Arc::new(Tools(rt.clone())),
+        store: rt.store.clone(),
+        workspace: rt.config.workspace.clone(),
+        instructions: String::new(),
+        limits: Limits::default(),
+    };
+    let mut handle = agent.start(None, "현재 버전은 무엇인가요?".into(), Mode::Edit)?;
+    let mut expected = VecDeque::from([search("web_search", QUERY), page(unavailable), page(URL)]);
+    let mut answer = String::new();
+    let mut success = false;
+    while let Some(event) = handle.events.recv().await {
+        match event.data {
+            EventData::ApprovalRequested {
+                approval_id,
+                call,
+                risk,
+                ..
+            } => {
+                assert_eq!(risk, Risk::Network);
+                assert_eq!(Some(call), expected.pop_front());
+                handle.control.approve(approval_id, true);
+            }
+            EventData::AnswerReady { text, .. } => answer = text,
+            EventData::TurnEnded {
+                status, message, ..
+            } => {
+                assert_eq!(status, Status::Success, "{message}");
+                success = true;
+            }
+            _ => {}
+        }
+    }
+    assert!(success && expected.is_empty());
+    assert!(
+        answer.contains("웹 원문 대조 · 수정")
+            && answer.contains("Version 3.")
+            && answer.contains(URL)
+    );
+    probe(|net| assert!(net.sent.iter().all(|u| !u.as_str().contains("Version"))));
+    Ok(())
+}

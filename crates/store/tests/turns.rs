@@ -22,6 +22,7 @@ struct Fake {
     small_context: bool,
     overflow: AtomicBool,
     fail_search: AtomicBool,
+    write_timeout: AtomicBool,
 }
 impl Fake {
     fn push(&self, text: &str, reason: &str) {
@@ -89,6 +90,9 @@ impl ToolExecutor for Fake {
     }
     async fn execute(&self, p: Prepared, _: CancellationToken) -> Result<ToolResult> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        if p.call.name == "apply_patch" && self.write_timeout.load(Ordering::SeqCst) {
+            return Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into());
+        }
         if p.call.name == "search_text" && self.fail_search.swap(false, Ordering::SeqCst) {
             let location = match p.call.args["query"].as_str() {
                 Some("parse_config") => "parser.rs:213",
@@ -171,7 +175,7 @@ async fn false_test_claim_never_converts_to_success() -> Result<()> {
     assert!(
         !events
             .iter()
-            .any(|e| matches!(&e.data,EventData::AnswerReady{text} if text=="테스트 통과"))
+            .any(|e| matches!(&e.data,EventData::AnswerReady{text,..} if text=="테스트 통과"))
     );
     Ok(())
 }
@@ -201,11 +205,9 @@ async fn unsupported_final_gets_one_replan_then_fails() -> Result<()> {
     assert_eq!(status(&events), Status::Failed);
     assert_eq!(f.requests.lock().unwrap().len(), 2);
     assert!(events.iter().any(|e|matches!(&e.data,EventData::TurnEnded{outcome:Some(o),..} if o.state=="unmet" && o.outstanding.len()>=3)));
-    assert!(
-        !events.iter().any(
-            |e| matches!(&e.data,EventData::AnswerReady{text} if text.contains("config.rs:17"))
-        )
-    );
+    assert!(!events.iter().any(
+        |e| matches!(&e.data,EventData::AnswerReady{text,..} if text.contains("config.rs:17"))
+    ));
     Ok(())
 }
 
@@ -246,7 +248,7 @@ async fn literal_chat_keeps_original_prompt_and_real_model_answer() -> Result<()
     assert!(
         events
             .iter()
-            .any(|e| matches!(&e.data,EventData::AnswerReady{text} if text == "다른 답"))
+            .any(|e| matches!(&e.data,EventData::AnswerReady{text,..} if text == "다른 답"))
     );
     Ok(())
 }
@@ -599,5 +601,82 @@ async fn post_tool_hooks_need_separate_approval_and_are_never_queued_in_read_mod
         assert_eq!(approvals, usize::from(mode == Mode::Edit));
         assert_eq!(model.calls.load(Ordering::SeqCst), 1);
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn agent_loop_limits_new_decisions_and_honors_smaller_tool_limit() -> Result<()> {
+    for (limit, executed) in [(2, 2), (12, 10)] {
+        let (_dir, mut a, f) = setup()?;
+        a.limits.max_tools = limit;
+        for i in 0..12 {
+            f.push(
+                &json!({"kind":"tool","name":"search_text","args":{"query":format!("term{i}")}})
+                    .to_string(),
+                "stop",
+            );
+        }
+        let events =
+            collect(a.start_with_loop(None, "관련 항목 알려줘".into(), Mode::ReadOnly, true)?)
+                .await;
+        assert_eq!(status(&events), Status::Limit);
+        assert_eq!(f.calls.load(Ordering::SeqCst), executed);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn agent_loop_keeps_code_contract_and_cancellation_guards() -> Result<()> {
+    let (_dir, a, f) = setup()?;
+    let done = r#"{"kind":"final","text":"테스트 통과"}"#;
+    f.push(done, "stop");
+    f.push(done, "stop");
+    let events = collect(a.start_with_loop(
+        None,
+        "설정 문제를 고쳐. 테스트까지 확인".into(),
+        Mode::Edit,
+        true,
+    )?)
+    .await;
+    assert_eq!(status(&events), Status::Failed);
+    assert!(events.iter().any(
+        |e| matches!(&e.data,EventData::TurnEnded{outcome:Some(o),..} if !o.outstanding.is_empty())
+    ));
+    f.push(WRITE, "stop");
+    let mut h = a.start_with_loop(None, "change it".into(), Mode::Edit, true)?;
+    while let Some(e) = h.events.recv().await {
+        if let EventData::ApprovalRequested { approval_id, .. } = e.data {
+            h.control.cancel();
+            h.control.approve(approval_id, true);
+            break;
+        }
+    }
+    assert_eq!(status(&collect(h).await), Status::Cancelled);
+    assert_eq!(f.calls.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn agent_loop_never_replays_an_uncertain_write() -> Result<()> {
+    let (_dir, a, f) = setup()?;
+    f.write_timeout.store(true, Ordering::SeqCst);
+    f.push(WRITE, "stop");
+    f.push(WRITE, "stop");
+    let mut h = a.start_with_loop(None, "change it".into(), Mode::Edit, true)?;
+    let mut end = None;
+    while let Some(e) = h.events.recv().await {
+        match e.data {
+            EventData::ApprovalRequested { approval_id, .. } => {
+                h.control.approve(approval_id, true)
+            }
+            EventData::TurnEnded {
+                status, outcome, ..
+            } => end = Some((status, outcome.unwrap().state)),
+            _ => {}
+        }
+    }
+    assert_eq!(end, Some((Status::Failed, "unknown".into())));
+    assert_eq!(f.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(f.requests.lock().unwrap().len(), 1);
     Ok(())
 }
