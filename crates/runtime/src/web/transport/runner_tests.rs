@@ -970,6 +970,16 @@ fn starts_with_affirmation(answer: &str) -> bool {
     if leading.starts_with("네,") && leading.contains("없는 것은 아닙니다") {
         return false;
     }
+    // Korean answers can start with "네" as a discourse marker while the
+    // predicate explicitly rejects the premise (for example, "네, ...하지
+    // 않습니다"). Do not score those as affirmative answers.
+    if leading.starts_with("네,")
+        && ["않", "아니", "없습니다", "없어요", "못 "]
+            .iter()
+            .any(|negation| leading.contains(negation))
+    {
+        return false;
+    }
     [
         "네,",
         "네, 맞",
@@ -1425,6 +1435,16 @@ fn recent_science_and_history_keys_accept_defining_explanations() {
 fn affirmation_scoring_reads_json_answer_field() {
     assert!(starts_with_affirmation(
         r#"{"answer":"네, 촬영 현장의 룸톤은 대사 사이를 자연스럽게 잇습니다."}"#
+    ));
+}
+
+#[test]
+fn affirmation_scoring_accepts_korean_negative_predicate_after_ne() {
+    assert!(!starts_with_affirmation(
+        "네, 푸에르토리코 주민은 주 주민과 같은 방식으로 투표하지 않습니다."
+    ));
+    assert!(!starts_with_affirmation(
+        r#"{"answer":"네, 본선에서 투표할 수 없습니다."}"#
     ));
 }
 
