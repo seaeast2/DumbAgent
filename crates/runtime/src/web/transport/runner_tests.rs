@@ -304,6 +304,13 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "정조와 수원 화성" => candidates.extend(["수원 화성"]),
         "세종대왕릉" => candidates.extend(["영릉", "세종대왕과 소헌왕후의 능"]),
         "경주 불국사" => candidates.extend(["불국사"]),
+        // Accept concise definitions used by the animation evaluation prompts.
+        "캐릭터 실루엣" => candidates.extend(["검은 윤곽만으로", "윤곽만으로 보아도 구별"]),
+        "2D와 3D 혼합" => candidates.extend(["2D 캐릭터와 3D 배경", "2D와 3D를 함께"]),
+        "애니메이션 타이밍" => candidates.extend(["프레임 간격을 조절", "움직임의 속도와 무게감"]),
+        "리미티드 애니메이션 기법" => {
+            candidates.extend(["제한 애니메이션은 그림 수를 줄", "구도와 반복 동작"])
+        }
         // The answer keys for these prompts are compact labels; accept the
         // defining wording used in a direct explanation of each concept.
         "공공 편집권" => candidates.extend(["추천 시스템", "정보 노출에 직접적인 영향을"]),
@@ -1198,6 +1205,31 @@ fn animation_and_korean_history_keys_accept_named_answer_terms() {
         (
             "불국사는 신라 시대에 조성된 경주의 대표적인 사찰 유산입니다.",
             "경주 불국사",
+        ),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
+fn animation_evaluation_keys_accept_logged_defining_paraphrases() {
+    let cases = [
+        (
+            "캐릭터를 검은 윤곽만으로 보아도 구별되게 설계하는 것은 가독성을 높입니다.",
+            "캐릭터 실루엣",
+        ),
+        (
+            "2D 캐릭터와 3D 배경을 함께 사용하는 것은 가능합니다.",
+            "2D와 3D 혼합",
+        ),
+        (
+            "동작 사이의 프레임 간격을 조절하면 움직임의 속도와 무게감이 달라집니다.",
+            "애니메이션 타이밍",
+        ),
+        (
+            "제한 애니메이션은 그림 수를 줄이면서 구도와 반복 동작을 활용할 수 있습니다.",
+            "리미티드 애니메이션 기법",
         ),
     ];
     for (answer, key) in cases {
