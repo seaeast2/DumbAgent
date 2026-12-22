@@ -263,6 +263,8 @@ impl Desktop {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let request = if dir {
                             Request::Directory(path.clone())
+                        } else if crate::media_action(&path).is_some() {
+                            Request::Attachment(this.config.workspace.join(&path))
                         } else {
                             Request::Source {
                                 path: path.clone(),

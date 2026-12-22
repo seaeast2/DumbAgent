@@ -2,9 +2,9 @@
 
 ## Ubuntu와 Windows 통합 패키지
 
-이 브랜치는 [DumbRunner](https://github.com/seaeast2/DumbRunner)를 `third_party/DumbRunner` 서브모듈에 고정한다. 새 패키지에는 CPU 텍스트 서버와 `runner/configs/text.json`이 들어 있다. 모델은 동봉하거나 자동으로 다운로드하지 않는다. 아래 R44 등 기존 ZIP은 종전 구성을 유지한다.
+이 브랜치는 [DumbRunner](https://github.com/seaeast2/DumbRunner)를 `third_party/DumbRunner` 서브모듈에 고정한다. Ubuntu 기본 패키지에는 CUDA 자동 배치 텍스트 서버와 `runner/configs/text.json`이 들어 있다. 모델은 동봉하거나 자동으로 다운로드하지 않는다. 아래 R44 등 기존 ZIP은 종전 구성을 유지한다.
 
-1. 압축을 풀고 실행 파일 옆에 `models` 폴더를 만든다. Qwen2.5 Coder 7B Instruct Q4_K_M을 `models/qwen2.5-coder-7b-instruct-q4_k_m.gguf`로 놓는다. Linux에서는 기존 파일의 심볼릭 링크도 가능하다.
+1. 텍스트 패키지는 압축을 풀고 실행 파일 옆에 `models` 폴더를 만든다. Qwen2.5 Coder 7B Instruct Q4_K_M을 `models/qwen2.5-coder-7b-instruct-q4_k_m.gguf`로 놓는다. Linux에서는 기존 파일의 심볼릭 링크도 가능하다.
 2. 기본 설정의 SHA-256은 `46caa6175bbef0b12ffe552f702fb3949cb72c11acc29fdc935e10640b57f5a9`다. 다른 GGUF를 쓰려면 지원 아키텍처를 확인하고 별도 JSON의 `text.id`, `path`, `sha256`을 함께 변경해 설정 화면 또는 `--runner-config`로 지정한다. 상대 모델 경로는 JSON 위치를 기준으로 해석한다.
 3. Ubuntu에서는 아래 명령을 압축을 푼 폴더에서 실행한다. Windows에서는 `dumbagent-desktop.exe`를 실행한다. 기존 사용자 설정과 명시적인 CLI 경로는 보존된다. `--endpoint`로 연결하면 사용자가 관리하는 로컬 서버를 그대로 사용한다.
 
@@ -15,6 +15,25 @@
 ```
 
 `doctor --fast`는 등록과 파일 존재 여부를 확인한다. 실제 해시 검사와 추론은 첫 대화나 `doctor`에서 수행한다. Ubuntu 26.04 x86_64 빌드는 시스템 ICU 78, OpenSSL 3, xkbcommon, Fontconfig와 그래픽 드라이버에 의존한다. 다른 배포판에서는 소스 빌드를 권장한다.
+
+### Ubuntu 실행 옵션
+
+기본 `cuda-text` 패키지는 GPU 여유 공간과 KV 캐시를 고려해 레이어를 자동 배치한다. 장치가 없거나 드라이버를 초기화하지 못하면 CPU를 사용한다. 실행 자체가 실패하면 `ldd runner/DumbRunner`로 누락된 라이브러리를 확인하고 CUDA 의존성이 없는 `cpu-text` 패키지를 사용한다. 설치된 GPU와 `build.json`의 CUDA 아키텍처를 대조한다. 기존 사용자 설정이 있으면 패키지 기본값보다 우선한다. `./dumbagent doctor`는 실제 추론 후 CPU·GPU 레이어 수를 표시한다.
+
+`cuda-media`와 `cpu-media`는 별도의 멀티모달 패키지다. 실행에는 Ubuntu 26.04의 FFmpeg 8 공유 라이브러리가 필요하다. 압축을 푼 폴더에서 다음과 같이 모델을 준비한다. 스크립트는 Python 3.11 이상과 curl을 사용하고 파일을 덮어쓰지 않는다. 공개 모델 세 개의 이용 조건을 확인한 뒤 실행한다.
+
+```bash
+sudo apt install ffmpeg python3 curl
+python3 setup-media-models.py .
+./dumbagent-desktop
+```
+
+멀티모달 구성은 Qwen3.5 0.8B Q4_K_M, 같은 리비전의 비전 프로젝터 F16, Whisper Tiny Q8_0을 사용한다. 데스크톱에서 **조회 → 파일 → 프로젝트 파일 선택** 또는 클립 아이콘으로 첨부한다. WAV는 입력창을 비우고 **음성 전사**를 누른다. PNG·JPEG·H.264 MP4는 질문을 입력하고 **미디어 분석**을 누른다. 음성 인식 결과에 오자가 있을 수 있다. 아래 CLI 예시는 작업 폴더에 해당 파일이 있다고 가정한다.
+
+```bash
+./dumbagent exec --read-only '/tool transcribe {"path":"speech.wav"}'
+./dumbagent exec --read-only '/tool analyze {"path":"change.mp4","prompt":"처음과 마지막 화면의 색깔은 각각 무엇인가요?"}'
+```
 
 ## 기존 Windows 실험판 기록
 
@@ -60,6 +79,8 @@ Ubuntu 26.04 x86_64에서 Rust 1.100.1로 CLI와 GPUI 데스크톱을 빌드했�
 sudo apt install git curl cmake ninja-build libicu-dev libssl-dev python3 build-essential pkg-config libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan1
 ```
 
+기본 빌드에는 NVIDIA 드라이버와 CUDA Toolkit이 필요하다. RTX 5060에서는 CUDA 13.5와 아키텍처 120을 검증했다. 기본값은 `nvidia-smi`에서 감지하며 `DUMBAGENT_CUDA_ARCH=120`으로 지정할 수 있다. CPU 전용은 `--cpu`를 사용한다. `--media` 빌드에는 `ffmpeg libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev`를 추가 설치한다.
+
 저장소 루트에서 실행한다. 데스크톱은 Wayland 또는 X11 세션과 Vulkan 드라이버가 필요하다.
 
 ```bash
@@ -70,10 +91,13 @@ git submodule update --init --recursive
 ./target/debug/dumbagent-desktop
 ```
 
-통합 빌드는 CMake 3.24 이상으로 CPU 서버를 만들고 루프백 테스트를 실행한다. 최초 실행 시 서버용 헤더를 내려받아 SHA-256을 확인한다. Debug와 Release의 모델 위치는 각각 `target/debug/models/`, `target/release/models/`다. 빌드 시 기본 러너 설정을 다시 복사하므로 변경한 설정은 별도 경로에 보관한다.
+통합 빌드는 CMake 3.24 이상으로 서버를 만들고 루프백 테스트를 실행한다. 최초 실행 시 서버용 헤더를 내려받아 SHA-256을 확인한다. Debug와 Release의 모델 위치는 각각 `target/debug/models/`, `target/release/models/`다. 빌드 시 기본 러너 설정을 다시 복사하므로 변경한 설정은 별도 경로에 보관한다.
 
 ```bash
 ./scripts/build-ubuntu.sh --release
+# 필요에 따라 패키지 종류를 선택한다.
+./scripts/package-ubuntu.sh --cpu
+./scripts/package-ubuntu.sh --media
 archive=$(./scripts/package-ubuntu.sh | tail -n 1)
 # 출력된 tar.gz와 같은 폴더에 .sha256을 둔다. 직접 만든 신뢰할 수 있는 패키지에서 실행한다.
 ./scripts/test-package-ubuntu.sh "$archive" "$HOME/ai/models/qwen2.5-coder-7b-instruct-q4_k_m.gguf"

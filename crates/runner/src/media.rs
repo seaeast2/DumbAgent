@@ -49,7 +49,7 @@ impl Runner {
     async fn upload(&self, tool: &str, bytes: Vec<u8>, prompt: &str) -> Result<String> {
         ensure!(
             self.info.media,
-            "미디어 모델이 준비된 -Multimodal 빌드가 필요합니다"
+            "Ubuntu --media 또는 Windows -Multimodal 빌드와 미디어 모델 설정이 필요합니다"
         );
         ensure!(
             (1..=MAX_FILE).contains(&bytes.len()),

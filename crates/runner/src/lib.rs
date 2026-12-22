@@ -146,7 +146,7 @@ impl Runner {
             None => {
                 let (child, endpoint) = Server::start(&config.exe, &config.config)
                     .await
-                    .context("DumbRunner 기동 실패. 설정에서 실행 파일과 모델 설정 경로를 확인하세요. CLI에서는 --runner와 --runner-config 또는 이미 실행 중인 로컬 서버의 --endpoint를 지정하세요.")?;
+                    .context("DumbRunner 기동 실패. Ubuntu에서는 런타임 라이브러리를 확인하거나 CPU 전용 패키지를 사용하세요. 설정에서 실행 파일과 모델 설정 경로를 확인하세요. CLI에서는 --runner와 --runner-config 또는 이미 실행 중인 로컬 서버의 --endpoint를 지정하세요.")?;
                 (Some(child), endpoint)
             }
         };
@@ -239,7 +239,7 @@ impl Runner {
             .find(|m| m.id == self.info.id)
             .context("모델 발견 실패")?;
         let mut report = format!(
-            "DumbRunner {launch} {} · 연결 {}ms · 목록 {}ms · 모델 {} · backend={} · context={} · speech={} · vision={} · 가중치 파일 있음 · {} · 기능 {} · 도구 SSE={} · 기본 시험 180초 / 일반 턴 1800초",
+            "DumbRunner {launch} {} · 연결 {}ms · 목록 {}ms · 모델 {} · 요청 backend={} · context={} · speech={} · vision={} · 가중치 파일 있음 · {} · 기능 {} · 도구 SSE={} · 기본 시험 180초 / 일반 턴 1800초",
             self.endpoint,
             self.connection_ms,
             self.discovery_ms,
@@ -286,6 +286,14 @@ impl Runner {
                 reply.finish_reason == "stop",
                 "{report} · {stage} 시험 추론 응답이 잘렸습니다"
             );
+            if let Some(stats) = &reply.stats
+                && let (Some(cpu), Some(gpu)) =
+                    (stats["cpu_layers"].as_u64(), stats["gpu_layers"].as_u64())
+            {
+                report.push_str(&format!(
+                    "\n{stage} 실제 배치 · CPU {cpu} / GPU {gpu} 레이어"
+                ));
+            }
             let metrics = reply
                 .stats
                 .map_or_else(|| "미측정".to_owned(), |v| v.to_string());

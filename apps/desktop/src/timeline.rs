@@ -207,11 +207,12 @@ fn detail(event: &Event, recheck: bool) -> String {
                     .map_or_else(|| "미측정".to_owned(), |v| v.to_string())
             };
             format!(
-                "입력 {prompt_tokens} · 출력 {completion_tokens} 토큰\n완료 사유 {finish_reason}\n클라이언트 {elapsed_ms} ms · 대기 {queue_ms} ms\n\n서버 대기(ms) {}\n모델 로드(ms) {}\n첫 토큰(ms) {}\n토큰/초 {}\nGPU 레이어 {}\n재사용 토큰 {}",
+                "입력 {prompt_tokens} · 출력 {completion_tokens} 토큰\n완료 사유 {finish_reason}\n클라이언트 {elapsed_ms} ms · 대기 {queue_ms} ms\n\n서버 대기(ms) {}\n모델 로드(ms) {}\n첫 토큰(ms) {}\n토큰/초 {}\nCPU 레이어 {}\nGPU 레이어 {}\n재사용 토큰 {}",
                 metric("queue_ms"),
                 metric("text_load_ms"),
                 metric("ttft_ms"),
                 metric("decode_tps"),
+                metric("cpu_layers"),
                 metric("gpu_layers"),
                 metric("reused_tokens")
             )

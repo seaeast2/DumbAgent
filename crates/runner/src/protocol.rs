@@ -180,6 +180,7 @@ pub(crate) fn stats(raw: &Value) -> Option<Value> {
         }
     }
     for key in [
+        "cpu_layers",
         "gpu_layers",
         "gpu_pool",
         "h2d_bytes",

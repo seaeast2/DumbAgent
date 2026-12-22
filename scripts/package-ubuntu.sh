@@ -4,14 +4,18 @@ cd "$(dirname "$0")/.."
 if ! command -v cargo >/dev/null && [[ -f "$HOME/.cargo/env" ]]; then
     source "$HOME/.cargo/env"
 fi
-./scripts/build-ubuntu.sh --release
 runner=third_party/DumbRunner
+if [[ ! -f "$runner/CMakeLists.txt" ]]; then
+    git submodule update --init -- "$runner"
+fi
 revision=$(git -C "$runner" rev-parse HEAD)
 if [[ $revision != "$(git rev-parse ":$runner")" || -n $(git -C "$runner" status --porcelain) ]]; then
     echo "Package requires the clean, pinned DumbRunner revision." >&2
     exit 1
 fi
-name="DumbAgent-ubuntu-x86_64-$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)"
+./scripts/build-ubuntu.sh --release "$@"
+variant=$(python3 -c 'import json; m=json.load(open("target/release/runner/build.json")); print(m["device"]+"-"+m["kind"])')
+name="DumbAgent-ubuntu-x86_64-$variant-$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)"
 out="$PWD/target/package/release"
 dir="$out/$name"
 mkdir -p "$out"
@@ -22,6 +26,9 @@ install -m755 target/release/runner/DumbRunner "$dir/runner/"
 install -m644 target/release/runner/configs/text.json "$dir/runner/configs/"
 install -m644 docs/runner-notices.txt "$dir/runner/"
 install -m644 README.md "$dir/"
+if [[ $variant == *-media ]]; then
+    install -m755 scripts/setup-media-models.py "$dir/"
+fi
 cargo metadata --offline --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > "$dir/metadata.tmp"
 python3 - "$dir" "$revision" <<'PY'
 import json, pathlib, subprocess, sys
@@ -34,6 +41,7 @@ def git(*args):
 manifest = dict(product='DumbAgent', profile='release', target='x86_64-unknown-linux-gnu',
                 version=next(p['version'] for p in packages if p['name']=='dumbagent-cli'),
                 base_commit=git('rev-parse','HEAD'), uncommitted_changes=bool(git('status','--porcelain')),
+                runner=json.loads(pathlib.Path("target/release/runner/build.json").read_text()),
                 runner_bundled=True, runner_commit=sys.argv[2], models_bundled=False)
 (root/'build.json').write_text(json.dumps(manifest, indent=2)+'\n')
 with (root/'THIRD_PARTY_NOTICES.txt').open('w') as out:

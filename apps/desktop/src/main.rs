@@ -180,6 +180,34 @@ struct Desktop {
     message: Option<(String, bool)>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum MediaAction {
+    Transcribe,
+    Analyze,
+}
+
+impl MediaAction {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Transcribe => "음성 전사",
+            Self::Analyze => "미디어 분석",
+        }
+    }
+}
+
+fn media_action(path: &str) -> Option<MediaAction> {
+    match std::path::Path::new(path)
+        .extension()?
+        .to_str()?
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "wav" => Some(MediaAction::Transcribe),
+        "png" | "jpg" | "jpeg" | "mp4" => Some(MediaAction::Analyze),
+        _ => None,
+    }
+}
+
 impl Desktop {
     fn new(
         loaded: anyhow::Result<Config>,
@@ -667,6 +695,10 @@ impl Desktop {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit_input(false, window, cx)
+    }
+
+    fn submit_input(&mut self, media: bool, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(windows)]
         if self.manual.is_some() {
             return;
@@ -681,10 +713,31 @@ impl Desktop {
             return;
         }
         let mut prompt = self.composer.read(cx).text().trim().to_string();
-        if prompt.is_empty() {
+        if media {
+            if self.busy() || self.control.is_some() || self.mode == Mode::Chat {
+                return;
+            }
+            let Some(path) = &self.attachment else {
+                return;
+            };
+            prompt = match media_action(path) {
+                Some(MediaAction::Transcribe) if !prompt.is_empty() => {
+                    self.message = Some(("음성 전사는 입력창을 비운 뒤 실행하세요.".into(), true));
+                    cx.notify();
+                    return;
+                }
+                Some(MediaAction::Transcribe) => {
+                    format!("/tool transcribe {}", serde_json::json!({"path":path}))
+                }
+                Some(MediaAction::Analyze) => format!(
+                    "/tool analyze {}",
+                    serde_json::json!({"path":path,"prompt":prompt})
+                ),
+                None => return,
+            };
+        } else if prompt.is_empty() {
             return;
-        }
-        if let Some(path) = &self.attachment {
+        } else if let Some(path) = &self.attachment {
             if self.mode == Mode::Chat {
                 self.message = Some((
                     "파일을 읽으려면 조회 또는 승인 후 편집 모드를 선택하세요.".into(),
@@ -865,7 +918,20 @@ impl Desktop {
 
 #[cfg(test)]
 mod pane_tests {
-    use super::Pane;
+    use super::{MediaAction, Pane, media_action};
+
+    #[test]
+    fn only_supported_media_can_run_from_the_attachment_bar() {
+        assert_eq!(media_action("녹음.WAV"), Some(MediaAction::Transcribe));
+        for ext in ["png", "jpg", "JPEG", "mp4"] {
+            assert_eq!(
+                media_action(&format!("경로/video.{ext}")),
+                Some(MediaAction::Analyze)
+            );
+        }
+        assert_eq!(media_action("foo.mp4.txt"), None);
+        assert_eq!(media_action("document.pdf"), None);
+    }
 
     #[test]
     fn running_a_process_does_not_steal_a_history_inspector() {

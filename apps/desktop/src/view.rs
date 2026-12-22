@@ -575,6 +575,15 @@ impl Desktop {
                 row()
                     .child(icon(ATTACH, 14., MINT))
                     .child(label(path.clone()).truncate().flex_1())
+                    .when_some(
+                        crate::media_action(path)
+                            .filter(|_| self.mode != Mode::Chat && !self.busy()),
+                        |row, action| {
+                            row.child(primary("media-run", action.label()).on_click(cx.listener(
+                                |this, _, window, cx| this.submit_input(true, window, cx),
+                            )))
+                        },
+                    )
                     .child(button("detach", "").child(icon(CLOSE, 14., SUB)).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.attachment = None;
