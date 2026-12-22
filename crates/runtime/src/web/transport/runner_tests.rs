@@ -438,6 +438,10 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "면역 항원" => candidates.extend(["항원 (antigen)", "항원", "면역계가 인식하고 반응할 수"]),
         "푸른 하늘" => candidates.extend(["대기의 레일리 산란", "레이리 산란"]),
         "대륙붕 생태계" => candidates.extend(["얕은 대륙붕", "대륙붕은 햇빛", "해양 생물이 풍부"]),
+        // Accept defining wording used by the current cultural soak answers.
+        "문화재 보존" => candidates.extend(["유물의 보존 처리", "손상을 늦추", "원래 재료를", "최소한의 개입"]),
+        "축제 경제" => candidates.extend(["경제 효과", "지역 경제", "지역 상권 활성화"]),
+        "다언어 사회" => candidates.extend(["다언어 환경", "여러 언어가 일상적으로 쓰이는"]),
         // Accept the defining wording used in the recent factual questions.
         "마그나 카르타 서명" => candidates.extend(["1215년에 존 왕이 승인"]),
         "미토콘드리아 유전" => candidates.extend(["모계 유전", "어머니를 통해"]),
@@ -1514,6 +1518,27 @@ fn japanese_answer_keys_accept_direct_correct_wording() {
     }
     assert!(!contains_answer_key("일본의 국회는 단원제입니다.", "일본 국회"));
     assert!(!contains_answer_key("일본 학교는 9월에 새 학년을 시작합니다.", "일본 학교 학기"));
+}
+
+#[test]
+fn recent_cultural_soak_keys_accept_direct_definitions() {
+    let cases = [
+        (
+            "네, 맞습니다. 유물의 보존 처리는 유물의 수명을 연장하여 손상을 늦추고, 원래 재료를 최대한 존중하며 최소한의 개입으로 원래 상태를 유지하는 것을 핵심 목표로 합니다.",
+            "문화재 보존",
+        ),
+        (
+            "네, 지역 축제는 방문객의 지출을 통해 주변 상점과 숙박업에 상당한 경제 효과를 낼 수 있습니다.",
+            "축제 경제",
+        ),
+        (
+            "네, 전 세계적으로 여러 언어가 일상적으로 쓰이는 다언어 환경은 매우 흔합니다.",
+            "다언어 사회",
+        ),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
 }
 
 #[tokio::test]
