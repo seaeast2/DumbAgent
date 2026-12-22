@@ -9,18 +9,21 @@ model=q9
 cargo_bin=$(command -v cargo || printf '%s/.cargo/bin/cargo' /home/hlee221212)
 duration_seconds=86400
 context_tokens=6144
-case "${1:-}" in
-    --duration-seconds)
-        [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo "Usage: $0 [--duration-seconds N]" >&2; exit 2; }
-        duration_seconds=$2
-        ;;
-    --context-tokens)
-        [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "Usage: $0 --context-tokens N" >&2; exit 2; }
-        context_tokens=$2
-        ;;
-    "") ;;
-    *) echo "Usage: $0 [--duration-seconds N]" >&2; exit 2 ;;
-esac
+initial_question_offset=0
+while (($#)); do
+    case "$1" in
+        --duration-seconds)
+            [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo "--duration-seconds requires a positive integer" >&2; exit 2; }
+            duration_seconds=$2; shift 2 ;;
+        --context-tokens)
+            [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "--context-tokens requires a non-negative integer" >&2; exit 2; }
+            context_tokens=$2; shift 2 ;;
+        --question-offset)
+            [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "--question-offset requires a non-negative integer" >&2; exit 2; }
+            initial_question_offset=$2; shift 2 ;;
+        *) echo "Usage: $0 [--duration-seconds N] [--context-tokens N] [--question-offset N]" >&2; exit 2 ;;
+    esac
+done
 [[ -x "$runner" && -f "$config" ]] || { echo "Local runner or config is missing" >&2; exit 2; }
 branch=$(git branch --show-current)
 [[ -n "$branch" ]] || { echo "A named Git branch is required for checkpoints" >&2; exit 2; }
@@ -77,22 +80,24 @@ model_path = pathlib.Path(cfg['text']['path'])
 cfg['text']['path'] = str((source.parent / model_path).resolve())
 dest.write_text(json.dumps(cfg, indent=2) + '\n')
 PY
-printf '{"started_at":"%s","duration_seconds":%s,"context_tokens":%s,"curated_question_pool_size":%s,"questions_per_iteration":10,"runner":"%s","config":"%s","model":"%s","branch":"%s"}\n' \
-    "$started" "$duration_seconds" "$context_tokens" "$question_pool_size" "$runner" "$config" "$model" "$branch" > "$out/manifest.json"
+printf '{"started_at":"%s","duration_seconds":%s,"context_tokens":%s,"curated_question_pool_size":%s,"initial_question_offset":%s,"questions_per_iteration":10,"runner":"%s","config":"%s","model":"%s","branch":"%s"}\n' \
+    "$started" "$duration_seconds" "$context_tokens" "$question_pool_size" "$initial_question_offset" "$runner" "$config" "$model" "$branch" > "$out/manifest.json"
 printf 'started_at\tfinished_at\texit_code\tlog\n' > "$out/index.tsv"
 printf 'timestamp\told_questions\tnew_questions\tstatus\tlog\n' > "$out/question-bank.tsv"
 
 iteration=0
 question_batch=10
 web_offset=$(( $(date +%s) % 30 ))
-question_offset=0
+question_offset=$initial_question_offset
 
 expand_question_pool() {
-    local old_size stamp expand_log expand_report codex_status new_size valid_status
+    local old_size stamp expand_log expand_report backup codex_status new_size valid_status
     old_size=$(wc -l < "$root/scripts/evaluate/soak-questions.tsv")
     stamp=$(date -u +%Y%m%dT%H%M%SZ)
     expand_log="$out/runs/question-expansion-$stamp.log"
     expand_report="$out/runs/question-expansion-$stamp.md"
+    backup="$out/runs/question-bank-before-$stamp.tsv"
+    cp "$root/scripts/evaluate/soak-questions.tsv" "$backup"
     codex exec --ephemeral --no-subagents --approve-for-me \
         -C "$root" \
         --output-last-message "$expand_report" \
@@ -122,6 +127,7 @@ PY
         return 0
     fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$old_size" "$new_size" "$codex_status/$valid_status" "runs/$(basename "$expand_log")" >> "$out/question-bank.tsv"
+    cp "$backup" "$root/scripts/evaluate/soak-questions.tsv"
     printf '[%s] QUESTION BANK expansion failed codex=%d validation=%d (%d -> %d)\n' "$(date -u +%FT%TZ)" "$codex_status" "$valid_status" "$old_size" "$new_size" | tee -a "$out/progress.log"
     return 1
 }
@@ -132,9 +138,6 @@ while (( $(date +%s) < deadline )); do
         if ! expand_question_pool; then
             sleep 60
             continue
-        fi
-        if (( repair_status == 0 )); then
-            commit_checkpoint "Repair failed DumbAgent soak evaluation" || true
         fi
         question_pool_size=$(wc -l < "$root/scripts/evaluate/soak-questions.tsv")
     fi
@@ -210,6 +213,9 @@ while (( $(date +%s) < deadline )); do
                 < "$log" > "$repair_log" 2>&1
             repair_status=$?
             printf '[%s] REPAIR exit=%d report=%s log=%s\n' "$(date -u +%FT%TZ)" "$repair_status" "runs/$(basename "$repair_report")" "runs/$(basename "$repair_log")" | tee -a "$out/progress.log"
+            if (( repair_status == 0 )); then
+                commit_checkpoint "Repair failed DumbAgent soak evaluation" || true
+            fi
         else
             printf '[%s] REPAIR unavailable: codex CLI not found\n' "$(date -u +%FT%TZ)" | tee -a "$out/progress.log"
         fi

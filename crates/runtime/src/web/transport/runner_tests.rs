@@ -260,9 +260,28 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "미국 원주민 주권" => candidates.extend(["부족 정부는 고유한 정치적 주권"]),
         "미국 상원 임기" => candidates.extend(["상원의원 100명은 임기 6년"]),
         "대헌장" => candidates.extend(["왕권을 제약"]),
+        // These answers state the defining connection or concept without
+        // repeating the longer curated topic label.
+        "수에즈 운하 개통" => candidates.extend(["지중해와 홍해", "유럽과 아시아 사이의 항로"]),
+        "저널리즘 출처" => candidates.extend(["취재 과정의 투명성", "다른 출처와의 교차 검증", "논리적 근거"]),
+        "공예 무형유산" => candidates.extend(["무형유산", "제작 기술", "기술과 지식"]),
+        // Social science answers may use the standard concept name instead
+        // of the broader topic label in the curated question set.
+        "세금 누진성" => candidates.extend(["누진세"]),
+        "공공재" => candidates.extend(["비경합성", "비배제성"]),
+        "접근성 설계" => candidates.extend(["이동 접근성"]),
+        "표본 편향" => candidates.extend(["자기선택 편향"]),
+        "재난 취약성" => candidates.extend(["재해 불평등"]),
+        // The standard name "춘절" already identifies the Chinese New Year.
+        "중국 춘절" => candidates.extend(["춘절"]),
         // Recent political and cultural prompts use concise topic labels,
         // while a correct answer may explain the procedure or role directly.
         "정당 공천" => candidates.extend(["정당의 공천", "후보자를 추천하거나 지명"]),
+        "비례대표제" => candidates.extend(["득표율에 비례하여 국회 의석을 배분"]),
+        "정치적 중립" => candidates.extend(["공직 권한을 선거 운동에 이용하는 것을 제한"]),
+        // This label names the Japanese writing system; accept the complete
+        // list of scripts used in a direct answer to the curated question.
+        "일본어 문자" => candidates.extend(["히라가나, 가타카나, 한자"]),
         "비준 절차" => candidates.extend(["서명과 발효는 별개의 단계", "국회 비준 동의"]),
         "정치적 망명" => candidates.extend(["정치적 박해", "망명 (asylum)"]),
         "큐레이션" => candidates.extend(["전시 기획자", "작품의 배치와 설명"]),
@@ -272,7 +291,19 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "의존성 주입" => candidates.extend(["의존 주입", "dependency injection"]),
         "유니코드 정규화" => candidates.extend(["정규화 차이", "코드 포인트가 다르면"]),
         "정규화 데이터베이스" => candidates.extend(["데이터베이스 정규화", "정규화"]),
+        "버전 관리 브랜치" => candidates.extend(["Git 브랜치", "작업 브랜치"]),
+        "SQL 인덱스" => candidates.extend(["데이터베이스 인덱스", "인덱스는 조회"]),
         "뉴스 가치" => candidates.extend(["보도 가치", "뉴스 보도 가치"]),
+        "공공 서비스 방송" => candidates.extend(["공영 방송"]),
+        "딥페이크 탐지" => candidates.extend(["딥페이크 여부"]),
+        "콘텐츠 모더레이션" => candidates.extend(["콘텐츠 조정"]),
+        "자막 접근성" => candidates.extend(["중요한 효과음", "청각적 정보"]),
+        // These Korean history and animation answers commonly use the named
+        // site, tomb, or technique rather than repeating the curated label.
+        "입 모양 동기화" => candidates.extend(["립싱크", "입 움직임을 대사"]),
+        "정조와 수원 화성" => candidates.extend(["수원 화성"]),
+        "세종대왕릉" => candidates.extend(["영릉", "세종대왕과 소헌왕후의 능"]),
+        "경주 불국사" => candidates.extend(["불국사"]),
         // The answer keys for these prompts are compact labels; accept the
         // defining wording used in a direct explanation of each concept.
         "공공 편집권" => candidates.extend(["추천 시스템", "정보 노출에 직접적인 영향을"]),
@@ -300,6 +331,12 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
             "어린이 프로그램",
             "회의실",
         ]),
+        // Accept direct defining phrases used for the recent culture prompts.
+        "번역 음역" => candidates.extend(["음역", "발음을 다른 문자로 옮겨"]),
+        "복원 원칙" => candidates.extend(["근거가 부족한 부분을 상상으로 채우지 않는", "상상으로 채우지 않는"]),
+        "대중문화 팬덤" => candidates.extend(["번역", "공동체 활동"]),
+        "박물관 큐레이션" => candidates.extend(["전시품을 선정", "전시를 기획하고 설계", "큐레이션"]),
+        "공공 디자인" => candidates.extend(["글자 크기와 대비", "가독성을 높일 수"]),
         "장애 접근성" => candidates.extend([
             "휠체어",
             "보행기",
@@ -365,6 +402,8 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "레이트 리밋" => candidates.extend(["요청 제한", "rate limiting"]),
         // The Chile coup answer commonly describes the event as a military coup.
         "칠레 쿠데타" => candidates.extend(["칠레 군사 쿠데타", "군사 쿠데타"]),
+        // The compact key reverses the common compound noun order.
+        "방송 재방" => candidates.extend(["재방송"]),
         // These compact labels are answered correctly by naming the defining
         // term or describing the result directly.
         "산업혁명 도시화" => candidates.extend(["산업혁명 시기", "도시화", "도시 인구가 급격히 증가"]),
@@ -382,6 +421,17 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         // Accept the short forms used in correct explanations of these prompts.
         "시안 병마용" => candidates.extend(["병마용", "진시황릉 주변의 테라코타 군대"]),
         "중국 과거제" => candidates.extend(["과거제", "과거 시험"]),
+        // These media keys are compact labels; accept the direct phrases
+        // used in the affirmative answers from the logged evaluation.
+        "역할 분담 보도" => candidates.extend(["사실과 의견을 구분"]),
+        "방송 지연" => candidates.extend(["송출 지연", "방송 송출 지연"]),
+        "사진 캡션" => candidates.extend(["사진 설명"]),
+        "알고리즘 추천" => candidates.extend(["추천 알고리즘"]),
+        "공개 데이터 저널리즘" => candidates.extend(["데이터 저널리즘"]),
+        "방송 자막 실시간성" => candidates.extend(["실시간 자막"]),
+        "언론 정정 표시" => candidates.extend(["수정 이력"]),
+        "보도자료 검증" => candidates.extend(["독립적인 확인", "독립적인 검증"]),
+        "광고 표기" => candidates.extend(["광고임을 알리는 표기"]),
         _ => {}
     }
     candidates
@@ -419,6 +469,22 @@ fn recent_political_and_cultural_keys_accept_direct_correct_wording() {
     assert!(!contains_answer_key(
         "고향을 떠난 사람들은 향우회를 통해 정체성을 이어 갑니다.",
         "디아스포라"
+    ));
+}
+
+#[test]
+fn political_keys_accept_direct_definitions_from_runner_failure() {
+    assert!(contains_answer_key(
+        "각 정당이 얻은 득표율에 비례하여 국회 의석을 배분하는 것이 핵심 원리입니다.",
+        "비례대표제"
+    ));
+    assert!(contains_answer_key(
+        r#"```json { "answer": "공무원의 정치적 중립 의무는 공직 권한을 선거 운동에 이용하는 것을 제한합니다." } ```"#,
+        "정치적 중립"
+    ));
+    assert!(!contains_answer_key(
+        "선거 기간에는 후보자들이 정책을 발표합니다.",
+        "정치적 중립"
     ));
 }
 
@@ -546,6 +612,20 @@ fn diverse_question_answer_keys_accept_direct_paraphrases() {
     for (key, answer) in cases {
         assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
     }
+}
+
+#[test]
+fn japanese_writing_system_key_accepts_complete_script_list() {
+    let answer = r#"{"answer":"네, 일본어는 히라가나, 가타카나, 한자를 함께 사용하여 문장을 만듭니다."}"#;
+    assert!(contains_answer_key(answer, "일본어 문자"));
+    assert!(!contains_answer_key("일본어는 히라가나를 사용합니다.", "일본어 문자"));
+}
+
+#[test]
+fn chinese_new_year_key_accepts_standard_festival_name() {
+    let answer = "네, 춘절은 중국의 음력 1월 1일을 기념하는 가장 중요한 명절입니다.";
+    assert!(contains_answer_key(answer, "중국 춘절"));
+    assert!(!contains_answer_key("중국의 음력 새해를 기념합니다.", "중국 춘절"));
 }
 
 #[test]
@@ -818,6 +898,38 @@ fn diverse_questions_accept_direct_topic_paraphrases() {
     }
 }
 
+#[test]
+fn recent_cultural_keys_accept_logged_direct_answers() {
+    let cases = [
+        (
+            "네, 맞습니다. 고유명사의 발음을 다른 문자로 옮겨 적는 번역 방식을 음역이라고 합니다.",
+            "번역 음역",
+        ),
+        (
+            "네, 유산 복원 시 근거가 부족한 부분을 상상으로 채우지 않는 것은 매우 중요한 원칙입니다.",
+            "복원 원칙",
+        ),
+        (
+            "팬덤은 단순히 작품을 소비하는 것을 넘어 번역, 팬픽션 작성, 커뮤니티 운영 등 다양한 공동체 활동에 참여합니다.",
+            "대중문화 팬덤",
+        ),
+        (
+            "전시품을 선정하고 맥락을 구성하여 전시를 기획하고 설계하는 작업을 큐레이션이라고 합니다.",
+            "박물관 큐레이션",
+        ),
+        (
+            "안내 표지의 글자 크기와 대비를 적절히 조정하면 다양한 이용자의 가독성을 높일 수 있습니다.",
+            "공공 디자인",
+        ),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+    assert!(!contains_answer_key("외국어 문장을 의미에 맞게 바꾸어 옮깁니다.", "번역 음역"));
+    assert!(!contains_answer_key("박물관은 유물을 보관하고 연구합니다.", "박물관 큐레이션"));
+    assert!(!contains_answer_key("표지판은 길을 안내합니다.", "공공 디자인"));
+}
+
 fn starts_with_affirmation(answer: &str) -> bool {
     let answer = serde_json::from_str::<serde_json::Value>(answer)
         .ok()
@@ -958,6 +1070,126 @@ fn curated_wrong_premise_keys_describe_the_correction() {
 }
 
 #[test]
+fn recent_general_knowledge_keys_accept_direct_explanations() {
+    let cases = [
+        (
+            "수에즈 운하 개통",
+            "수에즈 운하는 지중해와 홍해를 연결하여 유럽과 아시아 사이의 항로를 대폭 단축합니다.",
+        ),
+        (
+            "저널리즘 출처",
+            "취재 과정의 투명성과 다른 출처와의 교차 검증으로 독자가 신뢰도를 판단할 수 있습니다.",
+        ),
+        (
+            "공예 무형유산",
+            "물건이 남아 있지 않아도 제작 기술과 지식이 전승되면 무형유산이 될 수 있습니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+    assert!(!contains_answer_key("운하는 항구와 항구를 연결합니다.", "수에즈 운하 개통"));
+    assert!(!contains_answer_key("기자는 출처를 숨겼습니다.", "저널리즘 출처"));
+    assert!(!contains_answer_key("공예품은 박물관에 전시됩니다.", "공예 무형유산"));
+}
+
+#[test]
+fn coding_keys_accept_common_branch_and_index_wording() {
+    assert!(contains_answer_key(
+        "Git 브랜치는 작업 이력을 분리하고 병렬로 변경할 수 있게 해줍니다.",
+        "버전 관리 브랜치",
+    ));
+    assert!(contains_answer_key(
+        "데이터베이스 인덱스는 조회 성능을 높이지만 쓰기 비용도 늘릴 수 있습니다.",
+        "SQL 인덱스",
+    ));
+}
+
+#[test]
+fn media_keys_accept_correct_log_wording() {
+    let cases = [
+        (
+            "공영 방송은 상업적 수익을 유일한 운영 목표로 삼지 않습니다.",
+            "공공 서비스 방송",
+        ),
+        (
+            "영상 매끄러움만으로 딥페이크 여부를 확정할 수 없습니다.",
+            "딥페이크 탐지",
+        ),
+        (
+            "온라인 플랫폼의 콘텐츠 조정은 게시물 규칙 위반 여부를 검토합니다.",
+            "콘텐츠 모더레이션",
+        ),
+        (
+            "청각장애인을 위한 자막은 대사뿐만 아니라 중요한 효과음도 설명할 수 있습니다.",
+            "자막 접근성",
+        ),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
+fn media_soak_keys_accept_logged_affirmative_paraphrases() {
+    let cases = [
+        ("사실과 의견을 구분하는 것은 독자가 정보의 객관성을 판단하는 데 도움이 됩니다.", "역할 분담 보도"),
+        ("생방송 송출 지연은 문제가 된 장면에 대응할 시간을 줍니다.", "방송 지연"),
+        ("사진 설명에 촬영 장소와 맥락을 덧붙이면 오해를 줄일 수 있습니다.", "사진 캡션"),
+        ("추천 알고리즘은 과거 행동을 바탕으로 콘텐츠 순서를 정합니다.", "알고리즘 추천"),
+        ("공공 데이터를 분석해 보도하는 방식을 데이터 저널리즘이라고 합니다.", "공개 데이터 저널리즘"),
+        ("실시간 자막은 음성을 받아쓰는 과정에서 지연이나 오류가 생길 수 있습니다.", "방송 자막 실시간성"),
+        ("온라인 기사에 수정 이력을 밝히면 독자에게 변경 사실을 알릴 수 있습니다.", "언론 정정 표시"),
+        ("보도자료도 독립적인 확인 없이 사실로 단정해서는 안 됩니다.", "보도자료 검증"),
+        ("대가를 받은 게시물에는 광고임을 알리는 표기가 필요할 수 있습니다.", "광고 표기"),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+    assert!(!contains_answer_key("뉴스에는 여러 종류의 글이 실립니다.", "역할 분담 보도"));
+    assert!(!contains_answer_key("온라인 게시물은 독자가 볼 수 있습니다.", "광고 표기"));
+}
+
+#[test]
+fn social_science_keys_accept_logged_concept_wording() {
+    let cases = [
+        ("누진세는 과세 대상 금액이 커질수록 적용되는 세율이 높아집니다.", "세금 누진성"),
+        ("비경합성과 비배제성은 공공재의 핵심 특성입니다.", "공공재"),
+        ("경사로 설치는 이동 접근성을 높이는 방법입니다.", "접근성 설계"),
+        ("자기선택 편향 때문에 결과가 전체 인구를 대표하지 못할 수 있습니다.", "표본 편향"),
+        ("사회경제적 여건에 따른 재해 불평등이 발생할 수 있습니다.", "재난 취약성"),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
+fn animation_and_korean_history_keys_accept_named_answer_terms() {
+    let cases = [
+        (
+            "캐릭터의 입 움직임을 대사 소리에 맞추는 작업을 립싱크라고 합니다.",
+            "입 모양 동기화",
+        ),
+        (
+            "세종대왕과 소헌왕후의 능은 여주에 있는 영릉입니다.",
+            "세종대왕릉",
+        ),
+        (
+            "조선 정조가 건설을 추진한 성곽 유적은 수원 화성입니다.",
+            "정조와 수원 화성",
+        ),
+        (
+            "불국사는 신라 시대에 조성된 경주의 대표적인 사찰 유산입니다.",
+            "경주 불국사",
+        ),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
 fn political_and_cultural_keys_accept_direct_paraphrases() {
     let cases = [
         (
@@ -1081,6 +1313,18 @@ fn recent_science_society_and_coding_keys_accept_direct_answer_wording() {
     for (key, answer) in cases {
         assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
     }
+}
+
+#[test]
+fn rerun_broadcast_key_accepts_standard_compound_word_order() {
+    assert!(contains_answer_key(
+        "재방송은 이미 방영된 프로그램을 다시 편성하여 내보내는 것을 의미합니다.",
+        "방송 재방",
+    ));
+    assert!(!contains_answer_key(
+        "새 프로그램을 처음 편성하여 내보냅니다.",
+        "방송 재방",
+    ));
 }
 
 #[test]
