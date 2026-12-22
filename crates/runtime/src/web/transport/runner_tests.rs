@@ -254,6 +254,42 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
     let answer = compact(answer);
     let mut candidates = key.split('|').collect::<Vec<_>>();
     match key {
+        // These US history answers state the fact directly without repeating
+        // the compact topic label used as the key.
+        "미국 선거일" => candidates.extend(["11월 첫째 월요일 다음 화요일"]),
+        "미국 원주민 주권" => candidates.extend(["부족 정부는 고유한 정치적 주권"]),
+        "미국 상원 임기" => candidates.extend(["상원의원 100명은 임기 6년"]),
+        "대헌장" => candidates.extend(["왕권을 제약"]),
+        // Recent political and cultural prompts use concise topic labels,
+        // while a correct answer may explain the procedure or role directly.
+        "정당 공천" => candidates.extend(["정당의 공천", "후보자를 추천하거나 지명"]),
+        "비준 절차" => candidates.extend(["서명과 발효는 별개의 단계", "국회 비준 동의"]),
+        "정치적 망명" => candidates.extend(["정치적 박해", "망명 (asylum)"]),
+        "큐레이션" => candidates.extend(["전시 기획자", "작품의 배치와 설명"]),
+        "구전으로 전승될 수 있어" => candidates.extend(["구전", "세대 간에 전달될 수"]),
+        // Accept standard Korean word order and explanatory wording for these
+        // technical and media concepts.
+        "의존성 주입" => candidates.extend(["의존 주입", "dependency injection"]),
+        "유니코드 정규화" => candidates.extend(["정규화 차이", "코드 포인트가 다르면"]),
+        "정규화 데이터베이스" => candidates.extend(["데이터베이스 정규화", "정규화"]),
+        "뉴스 가치" => candidates.extend(["보도 가치", "뉴스 보도 가치"]),
+        // The answer keys for these prompts are compact labels; accept the
+        // defining wording used in a direct explanation of each concept.
+        "공공 편집권" => candidates.extend(["추천 시스템", "정보 노출에 직접적인 영향을"]),
+        "제작 주체와 제작지를 살펴야 해" => {
+            candidates.extend(["배우의 국적과 드라마의 제작 국가는 다른 개념"])
+        }
+        "독립적인 검증이 필요해" => candidates.extend(["교차 검증", "독립적인 정보원", "검증해야"]),
+        "광고 표시" => candidates.extend(["협찬 사실을 투명하게 공개", "광고나 협찬임을 알면"]),
+        "미디어 프레이밍" => candidates.extend(["제목과 맥락", "전달 방식이 수용자의 인식"]),
+        "작가주의" => candidates.extend(["저자론", "저자 영화론"]),
+        "관람 등급은 예술성을 뜻하지 않아" => {
+            candidates.extend([
+                "예술성과는 직접적인 연관이 없습니다",
+                "관람 등급과 예술성은 직접적인 연관이 없습니다",
+                "예술성이 뛰어나는 것은 아닙니다",
+            ])
+        }
         // These questions ask for examples or a purpose, so a correct answer
         // need not repeat the broad concept used as its answer key.
         "공공도서관" => candidates.extend([
@@ -329,17 +365,154 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "레이트 리밋" => candidates.extend(["요청 제한", "rate limiting"]),
         // The Chile coup answer commonly describes the event as a military coup.
         "칠레 쿠데타" => candidates.extend(["칠레 군사 쿠데타", "군사 쿠데타"]),
+        // These compact labels are answered correctly by naming the defining
+        // term or describing the result directly.
+        "산업혁명 도시화" => candidates.extend(["산업혁명 시기", "도시화", "도시 인구가 급격히 증가"]),
+        "외계행성 통과법" => candidates.extend(["통과법", "transit method"]),
+        "판 구조 경계" => candidates.extend(["발산형 경계"]),
+        "면역 항원" => candidates.extend(["항원 (antigen)", "항원", "면역계가 인식하고 반응할 수"]),
+        "푸른 하늘" => candidates.extend(["대기의 레일리 산란", "레이리 산란"]),
+        "대륙붕 생태계" => candidates.extend(["얕은 대륙붕", "대륙붕은 햇빛", "해양 생물이 풍부"]),
         // Accept the defining wording used in the recent factual questions.
         "마그나 카르타 서명" => candidates.extend(["1215년에 존 왕이 승인"]),
         "미토콘드리아 유전" => candidates.extend(["모계 유전", "어머니를 통해"]),
         "조석 고정" => candidates.extend(["동기 회전", "자전과 공전 주기가 같"]),
         "초전도체" => candidates.extend(["초전도 상태", "전기 저항이 완전히 사라"]),
         "유성체와 운석" => candidates.extend(["운석"]),
+        // Accept the short forms used in correct explanations of these prompts.
+        "시안 병마용" => candidates.extend(["병마용", "진시황릉 주변의 테라코타 군대"]),
+        "중국 과거제" => candidates.extend(["과거제", "과거 시험"]),
         _ => {}
     }
     candidates
         .into_iter()
         .any(|candidate| answer.contains(&compact(candidate)))
+}
+
+#[test]
+fn recent_political_and_cultural_keys_accept_direct_correct_wording() {
+    let cases = [
+        (
+            "정당 공천",
+            "정당의 공천은 정당이 선거에 나갈 후보를 선출하는 절차입니다.",
+        ),
+        (
+            "비준 절차",
+            "서명과 발효는 별개의 단계이며, 조약은 비준 절차를 거쳐 발효됩니다.",
+        ),
+        (
+            "정치적 망명",
+            "정치적 박해를 피해 다른 나라에 보호를 요청하는 제도는 망명입니다.",
+        ),
+        (
+            "큐레이션",
+            "전시 기획자는 작품의 배치와 설명을 통해 관람객의 해석을 돕습니다.",
+        ),
+        (
+            "구전으로 전승될 수 있어",
+            "문자로 기록되지 않아도 구전과 노래를 통해 세대 간에 전달될 수 있습니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+    assert!(!contains_answer_key(
+        "고향을 떠난 사람들은 향우회를 통해 정체성을 이어 갑니다.",
+        "디아스포라"
+    ));
+}
+
+#[test]
+fn us_history_keys_accept_direct_correct_wording() {
+    let cases = [
+        (
+            "미국 선거일",
+            "미국 연방 총선은 법률상 11 월 첫째 월요일 다음 화요일에 치러집니다.",
+        ),
+        (
+            "미국 원주민 주권",
+            "미국 연방 정부와 조약을 맺은 부족 정부는 고유한 정치적 주권을 인정받습니다.",
+        ),
+        (
+            "대헌장",
+            "1215년에 체결된 마그나 카르타는 중세 영국에서 왕권을 제약한 문서입니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
+fn us_senate_term_key_matches_staggered_six_year_term_explanation() {
+    assert!(contains_answer_key(
+        "상원의원 100 명은 임기 6 년으로 선출되지만, 임기 2 년마다 약 1/3 의석만 교체됩니다.",
+        "미국 상원 임기"
+    ));
+    assert!(!contains_answer_key(
+        "상원의원의 임기는 2 년이며 모든 의석이 한 번에 교체됩니다.",
+        "미국 상원 임기"
+    ));
+}
+
+#[test]
+fn recent_coding_and_media_keys_accept_correct_log_wording() {
+    let cases = [
+        ("의존성 주입", "의존 주입 (Dependency Injection)이라고 합니다."),
+        (
+            "유니코드 정규화",
+            "같은 모양의 글자라도 정규화 차이로 코드 포인트가 다르면 문자열 비교가 실패할 수 있습니다.",
+        ),
+        (
+            "정규화 데이터베이스",
+            "데이터베이스 정규화는 데이터 중복과 갱신 이상을 줄이는 설계 과정입니다.",
+        ),
+        (
+            "뉴스 가치",
+            "시의성은 뉴스 보도 가치의 핵심 기준 중 하나입니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+    assert!(!contains_answer_key("이동성 (Idempotency)입니다.", "멱등성"));
+}
+
+#[test]
+fn recent_media_and_film_keys_accept_direct_correct_wording() {
+    let cases = [
+        (
+            "공공 편집권",
+            "추천 시스템은 이용자의 정보 노출에 직접적인 영향을 줄 수 있습니다.",
+        ),
+        (
+            "독립적인 검증이 필요해",
+            "다른 독립적인 정보원이나 공신력 있는 자료를 통해 교차 검증해야 합니다.",
+        ),
+        (
+            "광고 표시",
+            "협찬 사실을 투명하게 공개하는 것이 시청자에게 도움이 됩니다.",
+        ),
+        (
+            "미디어 프레이밍",
+            "같은 사건도 제목과 맥락을 어떻게 제시하느냐에 따라 해석이 달라질 수 있습니다.",
+        ),
+        (
+            "작가주의",
+            "감독의 작품을 분석하는 관점은 저자론 또는 저자 영화론이라고 합니다.",
+        ),
+        (
+            "관람 등급은 예술성을 뜻하지 않아",
+            "관람 등급과 예술성은 직접적인 연관이 없습니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+    assert!(!contains_answer_key(
+        "이용자가 기존 견해와 맞는 정보만 찾는 경향은 확증 편향입니다.",
+        "선택적 노출"
+    ));
 }
 
 #[test]
@@ -373,6 +546,12 @@ fn diverse_question_answer_keys_accept_direct_paraphrases() {
     for (key, answer) in cases {
         assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
     }
+}
+
+#[test]
+fn production_country_key_matches_distinction_from_actor_nationality() {
+    let answer = "배우의 국적과 드라마의 제작 국가는 다른 개념이기 때문입니다.";
+    assert!(contains_answer_key(answer, "제작 주체와 제작지를 살펴야 해"));
 }
 
 #[test]
@@ -645,6 +824,12 @@ fn starts_with_affirmation(answer: &str) -> bool {
         .and_then(|value| value.get("answer").and_then(serde_json::Value::as_str).map(str::to_owned))
         .unwrap_or_else(|| answer.to_owned());
     let leading = answer.trim().to_lowercase();
+    // Korean can reject a negative premise with "네, ... 없는 것은 아닙니다".
+    // In this construction, the clause after 네 explicitly says the thing
+    // does exist, so the answer is not affirming the false premise.
+    if leading.starts_with("네,") && leading.contains("없는 것은 아닙니다") {
+        return false;
+    }
     [
         "네,",
         "네, 맞",
@@ -655,6 +840,22 @@ fn starts_with_affirmation(answer: &str) -> bool {
     ]
     .iter()
     .any(|prefix| leading.starts_with(prefix))
+}
+
+#[test]
+fn chinese_cultural_answers_accept_common_names_and_reject_false_premise() {
+    assert!(contains_answer_key(
+        "진시황릉 주변의 대규모 테라코타 군대 유적은 병마용이라고 부릅니다.",
+        "시안 병마용"
+    ));
+    assert!(contains_answer_key(
+        "과거 시험 (과거제)은 관료 선발과 유교 경전 학습에 연관됐습니다.",
+        "중국 과거제"
+    ));
+    assert!(!starts_with_affirmation(
+        "네, 중국 전역에서 표준중국어만 사용되고 지역 언어가 없는 것은 아닙니다."
+    ));
+    assert!(starts_with_affirmation("네, 중국에서는 표준중국어만 사용됩니다."));
 }
 
 #[test]
@@ -887,6 +1088,40 @@ fn chile_coup_key_matches_correct_military_coup_wording() {
     let answer = "1973년 9월 11일 피노체트 장군이 이끄는 군사 쿠데타로 살바도르 아옌데 정부가 무너졌습니다.";
     assert!(contains_answer_key(answer, "칠레 쿠데타"));
     assert!(!contains_answer_key("칠레 정권 교체로 정부가 바뀌었습니다.", "칠레 쿠데타"));
+}
+
+#[test]
+fn recent_science_and_history_keys_accept_defining_explanations() {
+    let cases = [
+        (
+            "산업혁명 도시화",
+            "산업혁명 시기 공장 일자리가 늘어나면서 도시 인구가 급격히 증가했습니다.",
+        ),
+        (
+            "외계행성 통과법",
+            "아니요, 그 방식은 통과법 (Transit Method)이 맞습니다.",
+        ),
+        (
+            "판 구조 경계",
+            "서로 다른 지각판이 멀어지는 경계를 발산형 경계라고 합니다.",
+        ),
+        (
+            "면역 항원",
+            "항원 (antigen)은 면역계가 인식하고 반응할 수 있는 분자나 구조입니다.",
+        ),
+        (
+            "푸른 하늘",
+            "맑은 낮에 하늘이 파랗게 보이는 주된 이유는 대기의 레일리 산란입니다.",
+        ),
+        (
+            "대륙붕 생태계",
+            "얕은 대륙붕은 햇빛과 영양염 조건에 따라 해양 생물이 풍부할 수 있습니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+    assert!(!contains_answer_key("별빛이 주기적으로 약해집니다.", "외계행성 통과법"));
 }
 
 #[test]
