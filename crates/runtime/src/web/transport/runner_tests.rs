@@ -353,6 +353,11 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "가비지 컬렉션" => candidates.extend(["가비지 컬렉터", "참조되지 않는 메모리"]),
         "널 값" => candidates.extend(["null", "값이 없", "정의되지 않"]),
         "불변성" => candidates.extend(["불변 객체", "내부 값을 변경할 수 없"]),
+        // Accept concise direct answers for the Japanese culture questions.
+        "일본 국회" => candidates.extend(["중의원과 참의원"]),
+        "일본 우키요에" => candidates.extend(["우키요에"]),
+        "일본 학교 학기" => candidates.extend(["4월에 새 학년", "4월에 새 학기를"]),
+        "노 연극" => candidates.extend(["노 (能)", "노는 가면"]),
         "정렬 안정성" => candidates.extend(["안정 정렬", "원래의 상대적인 순서"]),
         "영화 등급" => candidates.extend(["관람 등급", "연령별 관람", "연령별 안내"]),
         "앙상블 캐스트" => candidates.extend(["앙상블 드라마", "여러 주요 인물"]),
@@ -1421,6 +1426,21 @@ fn affirmation_scoring_reads_json_answer_field() {
     assert!(starts_with_affirmation(
         r#"{"answer":"네, 촬영 현장의 룸톤은 대사 사이를 자연스럽게 잇습니다."}"#
     ));
+}
+
+#[test]
+fn japanese_answer_keys_accept_direct_correct_wording() {
+    let cases = [
+        ("일본 국회", "일본의 국회는 중의원과 참의원으로 구성된 양원제입니다."),
+        ("일본 우키요에", "우키요에는 에도 시대에 유행한 목판화 예술 양식입니다."),
+        ("일본 학교 학기", "많은 학교가 4월에 새 학년을 시작합니다."),
+        ("노 연극", "노 (能)는 가면과 느린 움직임, 음악을 특징으로 합니다."),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+    assert!(!contains_answer_key("일본의 국회는 단원제입니다.", "일본 국회"));
+    assert!(!contains_answer_key("일본 학교는 9월에 새 학년을 시작합니다.", "일본 학교 학기"));
 }
 
 #[tokio::test]
