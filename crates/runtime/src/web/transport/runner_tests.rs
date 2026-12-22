@@ -362,6 +362,12 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "영화 등급" => candidates.extend(["관람 등급", "연령별 관람", "연령별 안내"]),
         "앙상블 캐스트" => candidates.extend(["앙상블 드라마", "여러 주요 인물"]),
         "회차 길이" => candidates.extend(["에피소드의 길이", "회차의 길이"]),
+        // Accept standard names used directly in answers to these film and
+        // television terminology questions.
+        "대체 역사 영화" => candidates.extend(["대체 역사물"]),
+        "후시 녹음" => candidates.extend(["ADR", "Automated Dialogue Replacement"]),
+        "방송 대본" => candidates.extend(["촬영 대본"]),
+        "다중 카메라 제작" => candidates.extend(["멀티카메라 촬영", "Multi-camera Shooting"]),
         // The question asks about housing stability, while its broad key is
         // "housing rights"; accept the wording that directly answers it.
         "주거권" => candidates.extend(["주거 안정", "주거가 안정", "주거 불안정"]),
@@ -668,6 +674,26 @@ fn diverse_question_answer_keys_accept_direct_paraphrases() {
     for (key, answer) in cases {
         assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
     }
+}
+
+#[test]
+fn film_and_drama_keys_accept_standard_term_variants() {
+    let cases = [
+        ("대체 역사 영화", "이런 이야기를 대체 역사물이라고 합니다."),
+        ("후시 녹음", "촬영 뒤 대사를 다시 녹음하는 ADR 작업입니다."),
+        ("방송 대본", "촬영 대본에는 장면 전환과 행동 지시가 들어갑니다."),
+        (
+            "다중 카메라 제작",
+            "이를 멀티카메라 촬영 (Multi-camera Shooting)이라고 합니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+    assert!(!contains_answer_key("역사물에는 허구의 인물이 나옵니다.", "대체 역사 영화"));
+    assert!(!contains_answer_key("녹음 상태가 좋습니다.", "후시 녹음"));
+    assert!(!contains_answer_key("대본은 촬영 현장에서 사용됩니다.", "방송 대본"));
+    assert!(!contains_answer_key("카메라 촬영을 진행합니다.", "다중 카메라 제작"));
 }
 
 #[test]
