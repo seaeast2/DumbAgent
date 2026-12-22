@@ -537,7 +537,11 @@ impl Desktop {
                     )
             });
         }
-        if self.busy() {
+        #[cfg(target_os = "linux")]
+        if self.voice.active || (self.voice.menu && !self.busy()) {
+            composer = composer.child(self.voice_row(cx));
+        }
+        if self.busy() && !self.voice_active() {
             composer = composer.child(
                 row()
                     .px(px(4.))
@@ -610,31 +614,48 @@ impl Desktop {
         if self.config.rich_content && !self.rich.files.is_empty() {
             input = input.child(self.photo_selection(cx));
         }
+        let actions = row().gap(px(5.));
+        #[cfg(target_os = "linux")]
+        let actions = actions.when(
+            self.ready && !self.busy() && self.rich.files.is_empty(),
+            |r| {
+                r.child(
+                    button("voice-menu", "음성")
+                        .px(px(6.))
+                        .text_color(rgb(if self.voice.menu { MINT } else { SUB }))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.voice.menu = !this.voice.menu;
+                            cx.notify();
+                        })),
+                )
+            },
+        );
         let controls = row()
             .justify_between()
             .gap(px(4.))
+            .when(!self.voice_active(), |r| {
+                r.child(
+                    row()
+                        .gap(px(3.))
+                        .child(
+                            button("attach", "")
+                                .px(px(7.))
+                                .child(icon(ATTACH, 17., SUB))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.pick(Pick::Attachment, window, cx)
+                                })),
+                        )
+                        .when(self.config.rich_content, |r| {
+                            r.child(button("choose-photos", "사진").on_click(cx.listener(
+                                |this, _, window, cx| this.pick(Pick::Photos, window, cx),
+                            )))
+                        })
+                        .child(modes),
+                )
+            })
             .child(
-                row()
-                    .gap(px(3.))
-                    .child(
-                        button("attach", "")
-                            .px(px(7.))
-                            .child(icon(ATTACH, 17., SUB))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.pick(Pick::Attachment, window, cx)
-                            })),
-                    )
-                    .when(self.config.rich_content, |r| {
-                        r.child(button("choose-photos", "사진").on_click(
-                            cx.listener(|this, _, window, cx| this.pick(Pick::Photos, window, cx)),
-                        ))
-                    })
-                    .child(modes),
-            )
-            .child(
-                row()
-                    .gap(px(5.))
-                    .when(self.busy(), |r| {
+                actions
+                    .when(self.busy() && !self.voice_active(), |r| {
                         r.child(
                             button("cancel", "")
                                 .size(px(31.))
@@ -645,7 +666,9 @@ impl Desktop {
                         )
                     })
                     .when(
-                        self.rich.files.is_empty() && (!self.busy() || self.control.is_some()),
+                        !self.voice_active()
+                            && self.rich.files.is_empty()
+                            && (!self.busy() || self.control.is_some()),
                         |r| {
                             r.child(
                                 primary("send", "")
@@ -689,6 +712,15 @@ impl Desktop {
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        if event.keystroke.key == "escape" && (self.voice.active || self.voice.menu) {
+            self.voice.menu = false;
+            if self.voice.active {
+                self.cancel(cx);
+            }
+            cx.notify();
+            return;
+        }
         match event.keystroke.key.as_str() {
             "escape" if self.sidebar_open => {
                 self.sidebar_open = false;

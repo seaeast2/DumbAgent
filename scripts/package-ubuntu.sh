@@ -26,8 +26,13 @@ install -m755 target/release/runner/DumbRunner "$dir/runner/"
 install -m644 target/release/runner/configs/text.json "$dir/runner/configs/"
 install -m644 docs/runner-notices.txt "$dir/runner/"
 install -m644 README.md "$dir/"
-if [[ $variant == *-media ]]; then
+if [[ $variant == *-media || $variant == *-voice ]]; then
     install -m755 scripts/setup-media-models.py "$dir/"
+fi
+if [[ $variant == *-voice ]]; then
+    mkdir -p "$dir/docs"
+    install -m644 docs/2026-12-22_DumbAgent_로컬_음성_대화_completed.md "$dir/docs/"
+    cp -R docs/voice-2026-12-22 "$dir/docs/"
 fi
 cargo metadata --offline --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > "$dir/metadata.tmp"
 python3 - "$dir" "$revision" <<'PY'

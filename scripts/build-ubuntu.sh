@@ -2,6 +2,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+profile=debug
+device=cuda
+kind=text
+for arg in "$@"; do
+    case "$arg" in
+        --release) profile=release ;;
+        --cpu) device=cpu ;;
+        --media|--voice)
+            if [[ $kind != text && $kind != "${arg#--}" ]]; then
+                echo "Choose either --media or --voice" >&2
+                exit 2
+            fi
+            kind=${arg#--} ;;
+        --help|-h) echo "Usage: $0 [--release] [--cpu] [--media|--voice]"; exit 0 ;;
+        *) echo "Usage: $0 [--release] [--cpu] [--media|--voice]" >&2; exit 2 ;;
+    esac
+done
+
 if ! command -v cargo >/dev/null && [[ -f "$HOME/.cargo/env" ]]; then
     source "$HOME/.cargo/env"
 fi
@@ -24,17 +42,6 @@ for name in xkbcommon xkbcommon-x11; do
     fi
 done
 
-profile=debug
-device=cuda
-kind=text
-for arg in "$@"; do
-    case "$arg" in
-        --release) profile=release ;;
-        --cpu) device=cpu ;;
-        --media) kind=media ;;
-        *) echo "Usage: $0 [--release] [--cpu] [--media]" >&2; exit 2 ;;
-    esac
-done
 runner=third_party/DumbRunner
 if [[ ! -f "$runner/CMakeLists.txt" ]]; then
     git submodule update --init -- "$runner"
@@ -61,8 +68,14 @@ if [[ $device == cuda ]]; then
     cuda=ON
     options+=("-DCMAKE_CUDA_ARCHITECTURES=$arch")
 fi
-if [[ $kind == media ]]; then
+if [[ $kind == media || $kind == voice ]]; then
     media=ON
+    if [[ -d .local/av/usr/lib/x86_64-linux-gnu/pkgconfig ]]; then
+        av="$PWD/.local/av/usr"
+        export PKG_CONFIG_PATH="$av/lib/x86_64-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+        export LD_LIBRARY_PATH="$av/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        export PATH="$av/bin:$PATH"
+    fi
 fi
 # Optional user-local extraction of Ubuntu's libicu-dev package.
 if [[ -d .local/icu/usr/include/unicode ]]; then
@@ -80,7 +93,13 @@ python3 - "$build" "target/$profile/runner" "$device" "$kind" "$arch" <<'PYTHON'
 import json, pathlib, re, sys
 build, dest = map(pathlib.Path, sys.argv[1:3])
 device, kind, arch = sys.argv[3:]
-if kind == 'media':
+if kind == 'voice':
+    config = json.loads(pathlib.Path('docs/qwen35-9b-q5.json').read_text())
+    speech = json.loads(pathlib.Path('third_party/DumbRunner/configs/multimodal.json').read_text())['speech']
+    speech['path'] = '../../models/' + pathlib.Path(speech['path']).name
+    speech['backend'] = 'cpu'
+    config['speech'] = speech
+elif kind == 'media':
     source = pathlib.Path('third_party/DumbRunner/configs/multimodal.json')
     config = json.loads(source.read_text())
     config.pop('radio', None)

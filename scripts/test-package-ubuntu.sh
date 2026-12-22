@@ -2,12 +2,24 @@
 # Run only on a trusted local build.
 set -euo pipefail
 archive=$(realpath "${1:?usage: test-package-ubuntu.sh ARCHIVE [GGUF_OR_MODEL_DIRECTORY]}")
-name=$(basename "$archive" .tar.gz)
-(cd "$(dirname "$archive")" && sha256sum -c "$name.tar.gz.sha256")
+name=$(basename "$archive")
+(cd "$(dirname "$archive")" && sha256sum -c "$name.sha256")
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-root="$tmp/$name"
-tar -xzf "$archive" -C "$tmp"
+if [[ $name == *.deb ]]; then
+    [[ $(dpkg-deb -f "$archive" Package) == dumbagent ]]
+    [[ $(dpkg-deb -f "$archive" Architecture) == amd64 ]]
+    dpkg-deb -x "$archive" "$tmp"
+    root="$tmp/opt/dumbagent"
+    [[ $(realpath "$tmp/usr/bin/dumbagent") == "$root/dumbagent" ]]
+    [[ -x "$tmp/usr/bin/dumbagent-desktop" ]]
+    sh -n "$tmp/usr/bin/dumbagent-desktop"
+    desktop-file-validate "$tmp/usr/share/applications/dumbagent.desktop"
+    [[ -z $(find "$root" -iname '*.gguf' -print -quit) ]]
+else
+    root="$tmp/${name%.tar.gz}"
+    tar -xzf "$archive" -C "$tmp"
+fi
 (cd "$root" && sha256sum -c SHA256SUMS)
 export DUMBAGENT_HOME="$tmp/새 데이터"
 workspace="$tmp/한글 프로젝트"
@@ -31,7 +43,34 @@ PYTHON
 )
 grep -Fq "$model" <<<"$result"
 if [[ -n ${2:-} ]]; then
-    if [[ $kind == media ]]; then
+    if [[ $kind == voice ]]; then
+        for file in Qwen3.5-9B-Q5_K_M.gguf whisper-tiny-Q8_0.gguf; do
+            ln -s "$(realpath -e "$2/$file")" "$root/models/$file"
+        done
+        python3 "$root/setup-media-models.py" "$root" --verify-only
+        # Exercise Korean synthesis and the packaged speech model without a microphone.
+        /usr/bin/python3 -I "$(dirname "$0")/../apps/desktop/src/voice/synthesize.py" \
+            <<< '감사합니다.' > "$tmp/audio.pcm"
+        python3 - "$tmp/audio.pcm" "$workspace/speech.wav" <<'PYTHON'
+import pathlib, sys, wave
+pcm = pathlib.Path(sys.argv[1]).read_bytes()
+if not any(pcm):
+    sys.exit('Expected non-silent Korean speech')
+with wave.open(sys.argv[2], 'wb') as wav:
+    wav.setparams((1, 2, 22050, 0, 'NONE', ''))
+    wav.writeframes(pcm)
+PYTHON
+        timeout 90 "$root/dumbagent" exec --workspace "$workspace" --read-only --json \
+            '/tool transcribe {"path":"speech.wav"}' > "$tmp/speech"
+        python3 - "$tmp/speech" <<'PYTHON'
+import json, sys
+events = [json.loads(line) for line in open(sys.argv[1])]
+answer = next(e['text'] for e in events if e['type'] == 'answer_ready')
+if events[-1].get('status') != 'success' or not json.loads(answer)['text'].strip():
+    sys.exit('Packaged speech recognition failed')
+print('Transcribed local test speech:', json.loads(answer)['text'])
+PYTHON
+    elif [[ $kind == media ]]; then
         for file in Qwen3.5-0.8B-Q4_K_M.gguf mmproj-Qwen3.5-0.8B-F16.gguf whisper-tiny-Q8_0.gguf; do
             ln -s "$(realpath -e "$2/$file")" "$root/models/$file"
         done

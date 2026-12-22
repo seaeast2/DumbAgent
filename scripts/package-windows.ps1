@@ -4,7 +4,9 @@ param(
     [ValidateSet('debug','release')] [string] $Profile = 'release',
     [ValidateRange(1,16)] [int] $Jobs = 2,
     [switch] $Offline,
-    [switch] $Window
+    [switch] $Window,
+    [switch] $BuildOnly,
+    [string] $InstallerStage
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -45,8 +47,36 @@ function Write-PackageNotices($Packages, [string] $Path) {
     } finally { $out.Dispose() }
 }
 
+function Write-InstallerPayload([string] $Stage, [string] $Name, [string] $Version, [string[]] $Hashes) {
+    # Emit only verified ZIP members, with no checkout or user paths in the script.
+    if ($Name -cnotmatch '^[a-zA-Z0-9._+-]+$' -or $Version -cnotmatch '^[0-9][0-9A-Za-z.+-]*$') {
+        throw 'Invalid installer name or version'
+    }
+    $source = "target\package\release\$Name"
+    $setup = "$source-Setup.exe"
+    $lines = @(
+        '#define PackageName "' + $Name + '"'
+        '#define AgentVersion "' + $Version + '"'
+        '[Files]'
+    )
+    foreach ($relative in @('SHA256SUMS') + @($Hashes | ForEach-Object { $_.Substring(66) })) {
+        $path = $relative.Replace('\', '/')
+        if ($path -cnotmatch '^(?:(docs|runner|runner/configs)/)?([A-Za-z0-9][A-Za-z0-9._-]*)$') {
+            throw "Unexpected installer path: $relative"
+        }
+        $folder = if ($Matches[1]) { '\' + $Matches[1].Replace('/', '\') } else { '' }
+        $lines += 'Source: "..\' + $source + $folder + '\' + $Matches[2] + '"; DestDir: "{app}' + $folder + '"; Flags: ignoreversion'
+    }
+    $lines | Set-Content -LiteralPath "$Stage/payload.iss" -Encoding ascii
+    $setup | Set-Content -LiteralPath "$Stage/setup.txt" -Encoding ascii
+}
+
 Push-Location -LiteralPath $root
 try {
+    if ($InstallerStage -and ($BuildOnly -or $Profile -ne 'release')) {
+        throw 'Installers require a verified release package'
+    }
+    $Profile = $Profile.ToLowerInvariant()
     $runner = Join-Path $root 'third_party/DumbRunner'
     if (!(Test-Path -LiteralPath "$runner/CMakeLists.txt")) {
         if ($Offline) { throw 'Initialize third_party/DumbRunner before offline packaging' }
@@ -85,6 +115,17 @@ try {
     if ($Offline) { $buildArgs += '--offline' }
     & cargo @buildArgs
     if ($LASTEXITCODE -ne 0) { throw 'Workspace build failed' }
+    if ($BuildOnly) {
+        $output = Join-Path $metadata.target_directory $Profile
+        Assert-PackageArchitecture "$output/dumbagent.exe"
+        Assert-PackageArchitecture "$output/dumbagent-desktop.exe"
+        [void][IO.Directory]::CreateDirectory("$output/runner/configs")
+        [void][IO.Directory]::CreateDirectory("$output/models")
+        Copy-Item -LiteralPath $runnerExe -Destination "$output/runner/DumbRunner.exe" -Force
+        Copy-Item -LiteralPath 'docs/qwen25-coder-7b.json' -Destination "$output/runner/configs/text.json" -Force
+        Write-Host "Built CLI, desktop and CPU text runner in $output"
+        return
+    }
     $packageRoot = Join-Path $root "target/package/$Profile"
     $name = "DumbAgent-$version-experimental-$Profile-win-x64-$([DateTime]::Now.ToString('yyyyMMdd-HHmmss'))"
     $destination = Join-Path $packageRoot $name
@@ -150,6 +191,9 @@ try {
     $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
     & "$PSScriptRoot/test-package-windows.ps1" -Archive $archive -Sha256 $digest -Window:$Window
     "$digest  $name.zip" | Set-Content -LiteralPath "$archive.sha256" -Encoding ascii
+    if ($InstallerStage) {
+        Write-InstallerPayload $InstallerStage $name $version $hashes
+    }
     Get-FileHash -LiteralPath $archive | Format-List
 } finally {
     Pop-Location

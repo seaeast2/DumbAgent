@@ -17,6 +17,8 @@ mod stream_window;
 mod theme;
 mod timeline;
 mod view;
+#[cfg(target_os = "linux")]
+mod voice;
 mod worker;
 
 use agent_core::{Control, Event, EventData, Mode, SessionSummary, ToolSpec};
@@ -172,6 +174,8 @@ struct Desktop {
     scroll: ScrollHandle,
     composer: Entity<Input>,
     submitted: Option<String>,
+    #[cfg(target_os = "linux")]
+    voice: voice::Voice,
     rich: rich::Gallery,
     attachment: Option<String>,
     mode: Mode,
@@ -247,6 +251,10 @@ impl Desktop {
             if this.manual.is_some() {
                 return;
             }
+            #[cfg(target_os = "linux")]
+            if !window.is_window_active() && this.voice.active {
+                this.cancel(cx);
+            }
             if window.is_window_active() && this.ready {
                 if this.busy() {
                     this.pending_refresh = true;
@@ -306,6 +314,8 @@ impl Desktop {
             scroll: ScrollHandle::default(),
             composer,
             submitted: None,
+            #[cfg(target_os = "linux")]
+            voice: Default::default(),
             rich: rich::Gallery::new(cx),
             attachment: None,
             mode: Mode::ReadOnly,
@@ -323,6 +333,17 @@ impl Desktop {
             app.open(app.config.clone(), None, false, cx);
         }
         app
+    }
+
+    fn voice_active(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            self.voice.active
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
     }
 
     fn busy(&self) -> bool {
@@ -375,6 +396,24 @@ impl Desktop {
 
     fn receive(&mut self, update: Update, window: &mut Window, cx: &mut Context<Self>) {
         match update {
+            #[cfg(target_os = "linux")]
+            Update::Voice(phase) => {
+                if self.voice.active && self.job.as_ref().is_some_and(|job| !job.is_cancelled()) {
+                    self.voice.phase = phase;
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Update::ListenAgain => {
+                if self.job.as_ref().is_some_and(|job| !job.is_cancelled()) {
+                    self.voice.again = true;
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Update::Dictated(text) => {
+                if self.job.as_ref().is_some_and(|job| !job.is_cancelled()) {
+                    self.dictate_text(text, window, cx);
+                }
+            }
             Update::Worker(report) => {
                 if let Some(settings) = &mut self.setup {
                     settings.worker = Some(report);
@@ -524,6 +563,12 @@ impl Desktop {
             }
             Update::Event(event) => self.record(event, true),
             Update::Failed(_) if self.page.abandoned_detail() => (),
+            #[cfg(target_os = "linux")]
+            Update::Failed(_)
+                if self.voice.active && self.job.as_ref().is_some_and(|job| job.is_cancelled()) =>
+            {
+                ()
+            }
             Update::Failed(error) => {
                 if window.viewport_size().width < px(840.) && self.approval.is_none() {
                     self.sidebar_open = false;
@@ -543,7 +588,15 @@ impl Desktop {
                 self.streaming = false;
                 self.stream.clear();
                 self.terminal_live = false;
-                if std::mem::take(&mut self.pending_refresh) && self.ready {
+                #[cfg(target_os = "linux")]
+                if self.voice.active {
+                    let repeat = self.voice.again;
+                    self.voice = Default::default();
+                    if repeat && window.is_window_active() {
+                        self.begin_voice(true, window, cx);
+                    }
+                }
+                if !self.busy() && std::mem::take(&mut self.pending_refresh) && self.ready {
                     self.request(Request::Refresh, "이력 동기화 중", cx);
                 }
             }
@@ -679,6 +732,10 @@ impl Desktop {
         self.session = None;
         self.log.clear();
         self.rich.reset();
+        #[cfg(target_os = "linux")]
+        {
+            self.voice = Default::default();
+        }
         self.checks.reset_session();
         self.page = history::TranscriptPage::default();
         self.stream.clear();
@@ -719,6 +776,9 @@ impl Desktop {
     fn submit_input(&mut self, media: bool, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(windows)]
         if self.manual.is_some() {
+            return;
+        }
+        if self.voice_active() {
             return;
         }
         if self.rich.viewer.is_some()
@@ -824,6 +884,10 @@ impl Desktop {
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        {
+            self.voice.again = false;
+        }
         self.page.dismiss_detail();
         self.streaming = false;
         self.stream.clear();

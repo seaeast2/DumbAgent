@@ -301,17 +301,15 @@ impl ToolExecutor for Tools {
                 Risk::Network,
             ));
         }
-        if self
-            .0
-            .runner
-            .get()
-            .is_some_and(|r| agent_core::ModelProvider::info(r.as_ref()).media)
-        {
+        let runner = self.0.runner.get();
+        if runner.is_some_and(|r| r.speech()) {
             list.push(spec(
                 "transcribe",
                 r#"음성 전사 {"path":"meeting.wav"}"#,
                 Risk::Read,
             ));
+        }
+        if runner.is_some_and(|r| r.vision()) {
             list.push(spec(
                 "analyze",
                 r#"미디어 분석 {"path":"video.mp4","prompt":"질문"}"#,

@@ -224,3 +224,28 @@ async fn private_aliases_and_escaping_paths_never_reach_approval() -> Result<()>
     );
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn microphone_rejects_commands_and_invalid_audio_before_connecting() -> Result<()> {
+    let (_temp, rt) = fixture()?;
+    let error = rt
+        .spoken_turn(None, format!("  {}", edit("file.txt")))
+        .await
+        .err()
+        .context("accepted a direct command")?;
+    assert!(error.to_string().contains("명령"));
+    assert!(rt.sessions()?.is_empty());
+    assert_eq!(
+        fs::read_to_string(rt.config.workspace.join("file.txt"))?,
+        "original"
+    );
+    for size in [6398, 6401, 960002] {
+        let error = rt
+            .dictate(vec![0; size], tokio_util::sync::CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("30초"));
+    }
+    Ok(())
+}

@@ -405,32 +405,45 @@ impl Desktop {
                     | EventData::UserInput { contract, .. } => contract.as_ref(),
                     _ => None,
                 };
+                let header = row()
+                    .gap(px(6.))
+                    .when(!user, |r| r.child(icon(MARK, 17., color)))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(color))
+                            .child(title),
+                    )
+                    .child(
+                        button(("copy", seq as usize), "")
+                            .h(px(23.))
+                            .px(px(5.))
+                            .child(icon(COPY, 14., MUTED))
+                            .on_click(cx.listener(move |this, _, _, cx| this.copy_event(seq, cx))),
+                    );
+                #[cfg(target_os = "linux")]
+                let header = header.when(
+                    !self.busy()
+                        && matches!(event.data, EventData::AnswerReady { .. })
+                        && !text.trim().is_empty(),
+                    |r| {
+                        r.child(
+                            button(("read-answer", seq as usize), "읽기")
+                                .h(px(23.))
+                                .px(px(6.))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.read_answer(seq, window, cx)
+                                })),
+                        )
+                    },
+                );
                 history = history.child(
                     column()
                         .when(user, |c| c.items_end())
                         .gap(px(6.))
                         .py(px(8.))
-                        .child(
-                            row()
-                                .gap(px(6.))
-                                .when(!user, |r| r.child(icon(MARK, 17., color)))
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(color))
-                                        .child(title),
-                                )
-                                .child(
-                                    button(("copy", seq as usize), "")
-                                        .h(px(23.))
-                                        .px(px(5.))
-                                        .child(icon(COPY, 14., MUTED))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.copy_event(seq, cx)
-                                        })),
-                                ),
-                        )
+                        .child(header)
                         .child(
                             div()
                                 .text_size(px(15.))

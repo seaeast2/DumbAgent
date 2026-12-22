@@ -2,6 +2,10 @@
 # Run the local Q5 model without changing the saved runner profile.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
+av="$root/.local/av/usr/lib/x86_64-linux-gnu"
+if [[ -d "$av" ]]; then
+    export LD_LIBRARY_PATH="$av${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 if [[ -x "$root/.local/ocr/usr/bin/tesseract" ]]; then
     ocr="$root/.local/ocr/usr"
     export PATH="$ocr/bin:$PATH"

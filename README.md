@@ -6,6 +6,49 @@ Ubuntu 소스 빌드에서 Qwen3.5 9B와 화면 읽기·승인 후 클릭을 사
 
 조회·편집 모드에서 모델은 지원하는 작업의 도구를 우선 선택한다. `calculator`는 괄호와 소수, 사칙연산, 후위 백분율을 처리한다. `15%`는 0.15다. 수식은 256바이트, 괄호는 16단계까지 허용한다. 실수 반올림 없이 계산하며 32자리 안에 끝나지 않는 소수는 분수로 반환한다. 도구가 없어 직접 답하는 경우와 계산기 호출은 실행 기록에서 구별할 수 있다. 일반 지식의 원문 대조에는 [웹 설정과 승인 후 편집 모드](docs/m12-web.md)가 필요하다.
 
+## 빌드와 설치 파일 만들기
+
+저장소 루트에서 아래 명령을 실행한다. 설치 파일 생성 명령은 Release 빌드와 패키지 검증까지 수행한다. 빌드만 필요할 때는 빌드만 실행 열의 명령을 사용한다.
+
+| 플랫폼 | 빌드만 실행 | 설치 파일 생성 |
+| --- | --- | --- |
+| Windows x64 | `scripts\build-windows.bat` | `scripts\installer-windows.bat` |
+| Ubuntu amd64 | `./scripts/build-ubuntu.sh --release` | `./scripts/installer-ubuntu.sh` |
+| Ubuntu 음성 대화 | `./scripts/build-ubuntu.sh --release --voice` | `./scripts/installer-ubuntu.sh --voice` |
+
+설치 파일과 같은 이름의 `.sha256` 파일을 `target/package/release/`에 만든다. CLI, 데스크톱 앱, 고정된 DumbRunner와 설정을 묶는다. GGUF와 사용자 데이터는 포함하지 않는다. 기존에 저장한 사용자별 러너 설정이 있으면 설치 경로보다 우선한다.
+
+### Windows에서 Setup.exe 만들기
+
+아래 Windows 개발 환경과 Git, CMake, PowerShell 7.2 이상을 준비한다. 설치 파일 생성에는 Inno Setup 6.3 이상이 추가로 필요하다. 배치 파일이 기존 PowerShell 통합 빌드와 ZIP 검사를 실행하고, 검증한 파일 목록으로 `ISCC.exe`를 호출해 서명하지 않은 `*-Setup.exe`를 만든다. Inno Setup 7과 6은 PATH, Program Files, 사용자별 Programs 폴더에서 탐색한다. 사용자 지정 설치라면 명령 프롬프트에서 경로를 지정한다.
+
+```bat
+set "ISCC_EXE=D:\Tools\Inno Setup 6\ISCC.exe"
+scripts\installer-windows.bat -Window
+```
+
+- `-Window`는 ZIP에 포함된 데스크톱 앱의 화면 검사도 실행한다. 두 배치 파일 모두 `-Jobs 4`, `-Offline`을 받을 수 있다. 빌드만 할 때 `-Profile debug`를 지정할 수 있다.
+- Windows 설치본은 CPU 텍스트 구성이다. 사용자별 기본 설치 경로는 `%LOCALAPPDATA%\Programs\DumbAgent`다. 그 아래 `models`에 Qwen2.5 Coder 7B 파일을 놓고 시작 메뉴에서 실행한다. 기본 작업 폴더는 `%LOCALAPPDATA%\DumbAgentWorkspace`다.
+- 같은 앱 ID를 사용해 재설치한다. Windows의 설치된 앱에서 제거해도 모델과 작업 폴더, 별도 앱 데이터는 보존한다. 사용자 PC에는 Inno Setup이 필요 없다.
+
+### Ubuntu에서 .deb 만들기
+
+아래 Ubuntu 개발 환경에 `dpkg-dev`와 `desktop-file-utils`를 추가한다. 기본값은 CUDA 텍스트다. `--cpu`는 CUDA 없이 빌드한다. `--media` 또는 `--voice` 중 하나를 선택해 `--cpu`와 조합할 수 있다. 음성 예시의 두 모델이 `~/ai/models`에 있는 경우 다음과 같이 실행한다.
+
+```bash
+deb=$(./scripts/installer-ubuntu.sh --voice | tail -n 1)
+./scripts/test-package-ubuntu.sh "$deb" "$HOME/ai/models"
+sudo apt install "$deb"
+sudo ln -s "$HOME/ai/models/Qwen3.5-9B-Q5_K_M.gguf" /opt/dumbagent/models/
+sudo ln -s "$HOME/ai/models/whisper-tiny-Q8_0.gguf" /opt/dumbagent/models/
+dumbagent-desktop
+```
+
+- 생성 자체에는 관리자 권한이 필요 없다. 빌드한 Ubuntu와 같은 릴리스에서 설치를 권장한다. `apt`가 설치 패키지의 공유 라이브러리 의존성을 처리한다.
+- 설치 위치는 `/opt/dumbagent`이며 명령은 `dumbagent`, `dumbagent-desktop`이다. 앱 메뉴로 실행하면 초기 작업 폴더는 `~/DumbAgentWorkspace`다. 모델 폴더는 시스템 공용이므로 개인 모델은 별도 러너 설정으로 지정할 수 있다.
+- 구성이 달라도 패키지 이름은 `dumbagent`로 동일하다. `sudo apt remove dumbagent`로 제거한다. 외부 모델 파일, 직접 넣은 모델과 링크, 개인 설정, 대화 기록은 자동으로 삭제하지 않는다.
+- 별도 설치 없이 실행할 수 있는 `.tar.gz`도 함께 생성한다. 검증 스크립트는 `.deb`와 `.tar.gz`를 모두 지원한다. 텍스트 구성은 두 번째 인수로 GGUF 파일 경로를, 음성·미디어 구성은 모델 폴더 경로를 받는다.
+
 ## Ubuntu와 Windows 통합 패키지
 
 이 브랜치는 [DumbRunner](https://github.com/seaeast2/DumbRunner)를 `third_party/DumbRunner` 서브모듈에 고정한다. Ubuntu 기본 패키지에는 CUDA 자동 배치 텍스트 서버와 `runner/configs/text.json`이 들어 있다. 모델은 동봉하거나 자동으로 다운로드하지 않는다. 아래 R44 등 기존 ZIP은 종전 구성을 유지한다.
@@ -40,6 +83,12 @@ python3 setup-media-models.py .
 ./dumbagent exec --read-only '/tool transcribe {"path":"speech.wav"}'
 ./dumbagent exec --read-only '/tool analyze {"path":"change.mp4","prompt":"처음과 마지막 화면의 색깔은 각각 무엇인가요?"}'
 ```
+
+### Ubuntu 로컬 음성 대화
+
+이 PC에서 음성 빌드를 실행하려면 저장소 루트에서 `./scripts/voice-ubuntu.sh`를 실행한다. **음성 → 받아쓰기**는 인식한 문장을 입력창에 넣는다. **음성 → 연속 대화 시작**은 말이 끝나면 자동으로 보내고 답변을 읽은 뒤 다시 듣는다. 연속 대화는 웹과 도구를 끄고 전사한 문장과 답변을 대화에 저장한다. **끼어들기**로 답변을 끊고 다시 말할 수 있다. **중지** 또는 Esc로 종료한다. 기존 답변은 **읽기**로 재생한다.
+
+`--voice` 구성은 Qwen3.5 9B Q5_K_M과 CPU용 Whisper Tiny Q8_0을 사용한다. 재생에는 Python 3과 eSpeak NG 한국어 데이터가 필요하다. 음성 인식과 합성에 외부 API를 사용하지 않는다. [모델 준비와 시험 결과](docs/2026-12-22_DumbAgent_로컬_음성_대화_completed.md)
 
 ## 기존 Windows 실험판 기록
 
@@ -85,7 +134,7 @@ Ubuntu 26.04 x86_64에서 Rust 1.100.1로 CLI와 GPUI 데스크톱을 빌드했�
 sudo apt install git curl cmake ninja-build libicu-dev libssl-dev python3 build-essential pkg-config libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan1
 ```
 
-기본 빌드에는 NVIDIA 드라이버와 CUDA Toolkit이 필요하다. RTX 5060에서는 CUDA 13.5와 아키텍처 120을 검증했다. 기본값은 `nvidia-smi`에서 감지하며 `DUMBAGENT_CUDA_ARCH=120`으로 지정할 수 있다. CPU 전용은 `--cpu`를 사용한다. `--media` 빌드에는 `ffmpeg libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev`를 추가 설치한다.
+기본 빌드에는 NVIDIA 드라이버와 CUDA Toolkit이 필요하다. RTX 5060에서는 CUDA 13.5와 아키텍처 120을 검증했다. 기본값은 `nvidia-smi`에서 감지하며 `DUMBAGENT_CUDA_ARCH=120`으로 지정할 수 있다. CPU 전용은 `--cpu`를 사용한다. `--media`와 `--voice` 빌드에는 `ffmpeg libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev`를 추가 설치한다.
 
 저장소 루트에서 실행한다. 데스크톱은 Wayland 또는 X11 세션과 Vulkan 드라이버가 필요하다.
 
@@ -104,6 +153,7 @@ git submodule update --init --recursive
 # 필요에 따라 패키지 종류를 선택한다.
 ./scripts/package-ubuntu.sh --cpu
 ./scripts/package-ubuntu.sh --media
+./scripts/package-ubuntu.sh --voice
 archive=$(./scripts/package-ubuntu.sh | tail -n 1)
 # 출력된 tar.gz와 같은 폴더에 .sha256을 둔다. 직접 만든 신뢰할 수 있는 패키지에서 실행한다.
 ./scripts/test-package-ubuntu.sh "$archive" "$HOME/ai/models/qwen2.5-coder-7b-instruct-q4_k_m.gguf"

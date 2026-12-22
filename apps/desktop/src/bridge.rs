@@ -65,6 +65,8 @@ fn schedule(config: Config, request: ScheduleRequest) -> Result<Snapshot> {
 }
 
 pub enum Request {
+    #[cfg(target_os = "linux")]
+    Voice(crate::voice::Action),
     Worker(crate::worker::Action),
     ExportFile(String, std::path::PathBuf),
     Schedule(ScheduleRequest),
@@ -108,6 +110,12 @@ pub enum Request {
 }
 
 pub enum Update {
+    #[cfg(target_os = "linux")]
+    Voice(crate::voice::Phase),
+    #[cfg(target_os = "linux")]
+    Dictated(String),
+    #[cfg(target_os = "linux")]
+    ListenAgain,
     Worker(Box<crate::worker::Report>),
     Exported(String),
     Schedule(Snapshot),
@@ -195,7 +203,7 @@ struct WindowUpdates {
 }
 
 impl WindowUpdates {
-    async fn while_open(&self, delivery: impl Future<Output = Result<()>>) -> Result<()> {
+    async fn while_open<T>(&self, delivery: impl Future<Output = Result<T>>) -> Result<T> {
         tokio::select! {
             biased;
             _ = self.shutdown.cancelled() => anyhow::bail!("창이 닫혔습니다."),
@@ -336,6 +344,38 @@ async fn process(
     let runtime = active
         .as_ref()
         .context("먼저 설정에서 프로젝트와 러너를 지정하세요.")?;
+    #[cfg(target_os = "linux")]
+    let mut spoken = false;
+    #[cfg(target_os = "linux")]
+    let request = match request {
+        Request::Voice(crate::voice::Action::Read(text)) => {
+            let mut reader = crate::voice::Speaker::start(events.tx.clone(), token.clone());
+            reader.answer(&text);
+            return events.while_open(reader.finish()).await;
+        }
+        Request::Voice(crate::voice::Action::Listen {
+            finish,
+            dialogue,
+            session,
+        }) => {
+            let transcript = tokio::select! {
+                biased;
+                _=token.cancelled()=>return Ok(()),
+                result=events.while_open(crate::voice::listen(runtime,&events.tx,finish,token.clone()))=>result?,
+            };
+            if !dialogue {
+                return send(Update::Dictated(transcript)).await;
+            }
+            spoken = true;
+            send(Update::Voice(crate::voice::Phase::Answering)).await?;
+            Request::Turn {
+                session,
+                prompt: transcript,
+                mode: Mode::Chat,
+            }
+        }
+        other => other,
+    };
     let mut photos = vec![];
     let mut gallery_only = false;
     let request = if let Request::PhotoTurn {
@@ -397,6 +437,8 @@ async fn process(
         request
     };
     match request {
+        #[cfg(target_os = "linux")]
+        Request::Voice(_) => unreachable!(),
         Request::Worker(action) => {
             if !token.is_cancelled() {
                 let report = crate::worker::apply(runtime.config.clone(), action).await?;
@@ -536,9 +578,25 @@ async fn process(
                 biased;
                 _ = events.tx.closed() => anyhow::bail!("창이 닫혔습니다."),
                 _ = token.cancelled() => anyhow::bail!("시작을 취소했습니다."),
-                started = runtime.start_with_photos(session, prompt, mode,photos,gallery_only) => started?,
+                started = async {
+                    #[cfg(target_os="linux")]
+                    if spoken{return runtime.spoken_turn(session,prompt).await;}
+                    runtime.start_with_photos(session,prompt,mode,photos,gallery_only).await
+                } => started?,
             };
-            let delivery = forward_turn(runtime, cursor, &events.tx, &mut handle, new, token);
+            #[cfg(target_os = "linux")]
+            let mut speaker =
+                spoken.then(|| crate::voice::Speaker::start(events.tx.clone(), token.clone()));
+            let delivery = forward_turn(
+                runtime,
+                cursor,
+                &events.tx,
+                &mut handle,
+                new,
+                token.clone(),
+                #[cfg(target_os = "linux")]
+                speaker.as_mut(),
+            );
             if let Err(error) = events.while_open(delivery).await {
                 // The agent stores TurnEnded and releases its session lease
                 // before closing this channel. Keep Tokio alive until then.
@@ -550,6 +608,16 @@ async fn process(
                 .while_open(cursor.refresh(runtime, &events.tx))
                 .await?;
             send(Update::Sessions(runtime.sessions()?)).await?;
+            #[cfg(target_os = "linux")]
+            if let Some(speaker) = speaker
+                && speaker.completed()
+                && !token.is_cancelled()
+            {
+                events.while_open(speaker.finish()).await?;
+                if !token.is_cancelled() {
+                    send(Update::ListenAgain).await?;
+                }
+            }
         }
     }
     Ok(())
@@ -564,6 +632,7 @@ async fn forward_turn(
     handle: &mut agent_core::AgentHandle,
     new: bool,
     token: CancellationToken,
+    #[cfg(target_os = "linux")] mut speaker: Option<&mut crate::voice::Speaker>,
 ) -> Result<()> {
     let send = |update| async move {
         tx.send(update)
@@ -594,10 +663,22 @@ async fn forward_turn(
                 handle.control.cancel();
                 cancelled = true;
             }
-            Some(text) = handle.deltas.recv() => { let _ = tx.try_send(Update::Delta(text)); }
+            Some(text) = handle.deltas.recv() => {
+                #[cfg(target_os="linux")]
+                if let Some(voice)=speaker.as_mut(){voice.delta(&text);}
+                let _ = tx.try_send(Update::Delta(text));
+            }
             Some(text) = handle.terminal.recv() => { let _ = tx.try_send(Update::Terminal(text)); }
             event = handle.events.recv() => {
                 let Some(event) = event else { return Ok(()) };
+                #[cfg(target_os="linux")]
+                if let Some(voice)=speaker.as_mut(){
+                    match &event.data{
+                        agent_core::EventData::AnswerReady{text,..}=>voice.answer(text),
+                        agent_core::EventData::TurnEnded{status,..} if *status!=agent_core::Status::Success=>voice.abort(),
+                        _=>{}
+                    }
+                }
                 // Never show a late chunk under a subsequent tool or model invocation.
                 match event.data {
                     agent_core::EventData::ToolFinished { .. } => while handle.terminal.try_recv().is_ok() {},

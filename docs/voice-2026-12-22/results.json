@@ -1,0 +1,56 @@
+{
+  "gpu_sample_period_ms": 200,
+  "peak_used_mib": 6649,
+  "events": [
+    {
+      "type": "turn_started",
+      "prompt": "감사합니다."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "elapsed_ms": 4644,
+      "ttft_ms": 1624.783101,
+      "decode_tps": 39.2387460905538,
+      "cpu_layers": 0,
+      "gpu_layers": 32,
+      "peak_gpu_allocated_bytes": 6760431872
+    },
+    {
+      "type": "answer_ready",
+      "text": "네, 언제든지 도와드리겠습니다."
+    },
+    {
+      "type": "turn_ended",
+      "status": "success"
+    },
+    {
+      "type": "turn_started",
+      "prompt": "한 영하세요. 한 박스."
+    },
+    {
+      "type": "model_started",
+      "model": "q9"
+    },
+    {
+      "type": "model_finished",
+      "elapsed_ms": 3107,
+      "ttft_ms": 2389.207316,
+      "decode_tps": 39.11896501702448,
+      "cpu_layers": 0,
+      "gpu_layers": 32,
+      "peak_gpu_allocated_bytes": 6760431872
+    },
+    {
+      "type": "answer_ready",
+      "text": "\"한 영하세요\"와 \"한 박스\"가 무엇을 의미하는지 명확하지 않아, 다시 말씀해 주실 수 있나요?"
+    },
+    {
+      "type": "turn_ended",
+      "status": "success"
+    }
+  ]
+}

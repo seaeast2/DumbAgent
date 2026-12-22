@@ -8,3 +8,5 @@
 /infra/searxng/initialize.sh text eol=lf
 /infra/searxng/start-local-docker.sh text eol=lf
 /scripts/*.sh text eol=lf
+/scripts/*.bat text eol=crlf
+/scripts/*.iss text eol=crlf
