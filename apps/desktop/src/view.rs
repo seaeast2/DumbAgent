@@ -503,6 +503,8 @@ impl Desktop {
             "설정에서 웹 사용 꺼짐"
         } else if self.config.search_endpoint.is_none() {
             "검색 서버 미설정 · 원문만 승인 후 조회"
+        } else if self.mode == Mode::ReadOnly && self.config.desktop_auto_web {
+            "웹 자동 승인 · 검색 및 결과 원문"
         } else {
             "웹 검색·원문 조회 시 각각 승인"
         }

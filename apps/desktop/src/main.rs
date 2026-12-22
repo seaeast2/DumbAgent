@@ -635,6 +635,46 @@ impl Desktop {
         }
     }
 
+    // Only a live, uninterrupted read-only research turn can use this preference.
+    fn auto_web(config: &Config, log: &[Event], turn: &str, call: &agent_core::ToolCall) -> bool {
+        if !config.web || !config.desktop_auto_web || config.search_endpoint.is_none() {
+            return false;
+        }
+        let mut candidate = false;
+        for e in log.iter().rev().take_while(|e| e.turn_id == turn) {
+            match &e.data {
+                EventData::TurnStarted { mode, prompt, .. } => {
+                    return *mode == Mode::ReadOnly
+                        && !prompt.trim_start().starts_with("/tool ")
+                        && (call.name == "web_search" || candidate);
+                }
+                EventData::UserInput { .. } => return false,
+                EventData::ToolStarted { call, .. }
+                    if !matches!(
+                        call.name.as_str(),
+                        "web_search" | "fetch_url" | "sources" | "research_report"
+                    ) =>
+                {
+                    return false;
+                }
+                EventData::ToolFinished { name, result, .. }
+                    if call.name == "fetch_url" && name == "web_search" && result.success =>
+                {
+                    if let Ok(data) = serde_json::from_str::<serde_json::Value>(&result.output)
+                        && let Some(url) = call.args["url"].as_str()
+                        && data["content"]
+                            .as_array()
+                            .is_some_and(|rows| rows.iter().any(|r| r["url"] == url))
+                    {
+                        candidate = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
     fn record(&mut self, event: Event, live: bool) {
         if self.session.as_ref() != Some(&event.session_id) {
             return;
@@ -676,6 +716,17 @@ impl Desktop {
                     self.stream.clear();
                     self.question = None;
                     self.approval = None;
+                }
+                EventData::ApprovalRequested {
+                    approval_id,
+                    call,
+                    risk: agent_core::Risk::Network,
+                    ..
+                } if Self::auto_web(&self.config, &self.log, &event.turn_id, call) => {
+                    if let Some(control) = &self.control {
+                        control.approve(approval_id.clone(), true);
+                        self.status = format!("웹 자동 승인 · {}", call.name);
+                    }
                 }
                 EventData::ApprovalRequested {
                     approval_id, call, ..
@@ -1079,6 +1130,64 @@ impl Desktop {
 #[cfg(test)]
 mod pane_tests {
     use super::{MediaAction, Pane, media_action};
+
+    #[test]
+    fn automatic_web_approval_is_scoped_to_a_read_only_search() {
+        use super::*;
+        use agent_core::{ToolCall, ToolResult};
+        use serde_json::json;
+        let mut config = Config {
+            web: true,
+            search_endpoint: Some(dumbagent_runtime::LOCAL_SEARXNG_ENDPOINT.into()),
+            ..Default::default()
+        };
+        let event = |data| Event {
+            schema_version: 1,
+            session_id: "s".into(),
+            turn_id: "t".into(),
+            seq: 1,
+            timestamp_ms: 0,
+            data,
+        };
+        let start = |mode| {
+            event(EventData::TurnStarted {
+                mode,
+                prompt: "공개 질문".into(),
+                contract: None,
+            })
+        };
+        let mut log = vec![start(Mode::ReadOnly)];
+        let search = ToolCall {
+            name: "web_search".into(),
+            args: json!({"query":"인천 부평 맛집"}),
+        };
+        let fetch = ToolCall {
+            name: "fetch_url".into(),
+            args: json!({"url":"https://example.org/a"}),
+        };
+        assert!(!Desktop::auto_web(&config, &log, "t", &search));
+        config.desktop_auto_web = true;
+        assert!(Desktop::auto_web(&config, &log, "t", &search));
+        assert!(!Desktop::auto_web(&config, &log, "t", &fetch));
+        log.push(event(EventData::ToolFinished {
+            call_id: "1".into(),
+            name: "web_search".into(),
+            result: ToolResult::ok(json!({"content":[fetch.args.clone()]}).to_string()),
+        }));
+        assert!(Desktop::auto_web(&config, &log, "t", &fetch));
+        assert!(!Desktop::auto_web(&config, &log, "other", &fetch));
+        assert!(!Desktop::auto_web(
+            &config,
+            &log,
+            "t",
+            &ToolCall {
+                name: "run_process".into(),
+                args: json!({})
+            }
+        ));
+        log[0] = start(Mode::Edit);
+        assert!(!Desktop::auto_web(&config, &log, "t", &search));
+    }
 
     #[test]
     fn only_supported_media_can_run_from_the_attachment_bar() {

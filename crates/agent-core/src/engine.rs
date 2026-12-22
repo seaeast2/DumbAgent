@@ -176,6 +176,7 @@ impl Agent {
         })?;
         tokio::spawn(async move {
             let result = turn.run().await;
+            let interrupted = result.is_err();
             let (status, message) = match result {
                 Ok(m) => m,
                 Err(_) if turn.cancel.is_cancelled() || turn.out.is_closed() => {
@@ -186,6 +187,26 @@ impl Agent {
                 }
                 Err(err) => (Status::Failed, format!("{err:#}")),
             };
+            if interrupted
+                && matches!(status, Status::Failed | Status::Limit)
+                && turn.preliminary.is_some()
+                && !turn.recovery.unverified
+                && !turn.private_context
+                && turn
+                    .context
+                    .observations
+                    .iter()
+                    .any(|o| o["name"] == "web_search" && o["ok"] == true)
+            {
+                turn.recovery.unverified = true;
+                let _ = turn.emit(EventData::AnswerReady {
+                    text: format!(
+                        "웹 미확인 · 원문 검증을 완료하지 못했습니다. 검색 후보를 확인해 주세요.{}",
+                        agent_loop::search_receipt(&turn.context.observations)
+                    ),
+                    presentation: None,
+                });
+            }
             let mut outcome = turn.evidence.outcome(&turn.contract);
             outcome.contract = Some(turn.contract.clone());
             outcome.previous_turn = turn.previous.as_ref().map(|p| p.0.clone());
@@ -1471,6 +1492,25 @@ impl Turn {
                     ));
                 }
                 Err(e) if direct.is_some() => return Err(e),
+                Err(_)
+                    if call.name == "research_report"
+                        && self.preliminary.is_some()
+                        && self
+                            .context
+                            .observations
+                            .last()
+                            .is_some_and(|o| o["name"] == "sources") =>
+                {
+                    self.emit(EventData::Note {
+                        text: "원문 인용 형식을 확인하지 못했습니다. 검색 후보를 다시 검토합니다."
+                            .into(),
+                    })?;
+                    self.recovery.insufficient = true;
+                    if !self.recovery.automatic {
+                        bail!("웹 미확인 · 인용 검증 실패");
+                    }
+                    continue;
+                }
                 Err(e) if editing => {
                     self.context.next = format!(
                         "변경 준비 실패. 원문을 다시 확인하고 수정하라. {}",

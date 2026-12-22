@@ -17,6 +17,7 @@ pub struct Settings {
     endpoint: Entity<Input>,
     model: Entity<Input>,
     web: bool,
+    auto_web: bool,
     agent_loop: bool,
     rich_content: bool,
     search: Entity<Input>,
@@ -67,6 +68,7 @@ impl Settings {
                 "비워 두면 텍스트 모델 자동 선택",
             ),
             web: config.web,
+            auto_web: config.desktop_auto_web,
             agent_loop: config.agent_loop,
             rich_content: config.rich_content,
             search: field(
@@ -88,6 +90,7 @@ impl Settings {
             config.runner.model = optional(text(&self.model));
         }
         config.web = self.web;
+        config.desktop_auto_web = self.web && self.auto_web;
         config.agent_loop = self.agent_loop;
         config.rich_content = self.rich_content;
         config.search_endpoint = optional(text(&self.search));
@@ -324,7 +327,7 @@ impl Desktop {
             .child(
                 row().justify_between().child(
                     column().gap(px(4.)).child("Agent Loop · 실험 기능")
-                        .child(label("도구 결과가 부족하면 다른 방법을 시도합니다. 재검색은 매번 승인합니다.")),
+                        .child(label("도구 결과가 부족하면 다른 방법을 시도합니다.")),
                 ).child(
                     button("agent-loop", if setup.agent_loop { "켜짐" } else { "꺼짐" })
                         .bg(rgb(if setup.agent_loop { TINT } else { CONTROL }))
@@ -347,7 +350,7 @@ impl Desktop {
                         column()
                             .gap(px(4.))
                             .child("웹 검색과 원문 조회")
-                            .child(label("외부 전송 전 목적지와 내용을 검토합니다.")),
+                            .child(label("검색어와 원문 주소가 외부로 전송됩니다.")),
                     )
                     .child(
                         button("web", if setup.web { "허용" } else { "꺼짐" })
@@ -362,7 +365,17 @@ impl Desktop {
                     ),
             )
             .when(setup.web, |col| {
-                col.child(field("검색 서버", &setup.search, None,cx)).child(
+                col.child(row().justify_between()
+                    .child(column().gap(px(4.)).flex_1().child("웹 자동 승인 · 조회 모드")
+                        .child(label("검색어와 검색 결과의 원문 주소를 매번 묻지 않고 전송합니다. 재검색도 포함됩니다.")))
+                    .child(button("auto-web", if setup.auto_web {"켜짐"} else {"꺼짐"})
+                        .bg(rgb(if setup.auto_web {TINT}else{CONTROL}))
+                        .text_color(rgb(if setup.auto_web {MINT}else{SUB}))
+                        .on_click(cx.listener(|this,_,_,cx|{
+                            if let Some(s)=&mut this.setup {s.auto_web=!s.auto_web;}
+                            cx.notify();
+                        }))))
+                .child(field("검색 서버", &setup.search, None,cx)).child(
                     button("local-searxng", "로컬 SearXNG 주소 사용").on_click(cx.listener(
                         |this, _, window, cx| {
                             if let Some(setup) = &this.setup {

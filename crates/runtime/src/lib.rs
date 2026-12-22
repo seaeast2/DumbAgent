@@ -57,6 +57,8 @@ pub struct Config {
     pub workspace: PathBuf,
     pub data_dir: PathBuf,
     pub web: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub desktop_auto_web: bool,
     pub agent_loop: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub rich_content: bool,
@@ -96,6 +98,7 @@ impl Default for Config {
             workspace: env::current_dir().unwrap_or_default(),
             data_dir: home(),
             web: false,
+            desktop_auto_web: false,
             agent_loop: false,
             rich_content: false,
             web_cache_days: 0,

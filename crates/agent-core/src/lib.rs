@@ -6,6 +6,7 @@ mod presentation;
 mod privacy;
 pub use presentation::{DisplayOptions, Photo, Presentation, SourceCard};
 mod prompt;
+pub use prompt::rank_search_hits;
 mod repair;
 mod schema;
 pub use privacy::{durable, redact, sensitive};

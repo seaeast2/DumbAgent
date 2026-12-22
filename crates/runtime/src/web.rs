@@ -369,13 +369,12 @@ fn extract(html: &str) -> String {
     String::new()
 }
 
-fn summarize(value: &Value) -> Result<Value> {
+fn summarize(value: &Value, query: &str) -> Result<Value> {
     let hits = value["results"]
         .as_array()
         .context("SearXNG 결과 형식이 다릅니다")?;
     let mut seen = HashSet::new();
-    Ok(Value::Array(
-        hits.iter()
+    let mut rows: Vec<Value> = hits.iter().take(100)
             .filter_map(|v| {
                 let u = page_url(v["url"].as_str()?).ok()?;
                 if !seen.insert(u.as_str().to_owned()) { return None; }
@@ -383,9 +382,10 @@ fn summarize(value: &Value) -> Result<Value> {
                     .filter(|c| !c.is_control()).take(limit).collect::<String>();
                 Some(json!({"url":u.as_str(),"title":bounded("title",256),"preview":bounded("content",800)}))
             })
-            .take(5)
-            .collect(),
-    ))
+            .collect();
+    agent_core::rank_search_hits(&mut rows, query);
+    rows.truncate(5);
+    Ok(Value::Array(rows))
 }
 
 fn validate_addresses(ips: &[SocketAddr]) -> Result<()> {
@@ -419,7 +419,12 @@ fn document(
         ensure!(is_json, "SearXNG JSON 응답이 필요합니다");
         let data: Value = serde_json::from_str(body)?;
         unavailable = data["unresponsive_engines"].as_array().map_or(0, Vec::len);
-        summarize(&data)?
+        let query = url
+            .query_pairs()
+            .find(|(key, _)| key == "q")
+            .map(|(_, value)| value)
+            .unwrap_or_default();
+        summarize(&data, &query)?
     } else if matches!(kind.as_str(), "text/html" | "application/xhtml+xml") {
         let text = extract(body);
         ensure!(
@@ -808,7 +813,7 @@ mod tests {
             let url = format!("https://docs.example.org{suffix}");
             assert!(destination(&cfg, false, &url).is_err(), "{url}");
             let data = json!({"results":[{"url":url,"title":"private"}]});
-            assert_eq!(summarize(&data).unwrap(), json!([]));
+            assert_eq!(summarize(&data, "").unwrap(), json!([]));
         }
         assert!(destination(&cfg, false, "https://docs.example.org/task-guide/@team").is_ok());
     }
@@ -902,7 +907,7 @@ mod tests {
         let hits: Vec<_> = (0..12)
             .map(|n| json!({"url":format!("https://example.org/{n}"),"content":large}))
             .collect();
-        let result = summarize(&json!({"results":hits})).unwrap();
+        let result = summarize(&json!({"results":hits}), "").unwrap();
         assert_eq!(result.as_array().unwrap().len(), 5);
         assert_eq!(result[0]["preview"].as_str().unwrap().chars().count(), 800);
     }

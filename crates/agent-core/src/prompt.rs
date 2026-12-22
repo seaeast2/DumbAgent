@@ -333,6 +333,23 @@ fn search_candidates(text: &str, max: usize) -> Option<String> {
     ))
 }
 
+/// Rank before truncation. A two-syllable Korean noun can be a complete search term.
+pub fn rank_search_hits(rows: &mut [Value], query: &str) {
+    let words = evidence_words(query);
+    if words.is_empty() {
+        return;
+    }
+    rows.sort_by_cached_key(|row| {
+        let title = row["title"].as_str().unwrap_or_default().to_lowercase();
+        let preview = row["preview"].as_str().unwrap_or_default().to_lowercase();
+        let matched = words
+            .iter()
+            .filter(|w| title.contains(w.as_str()) || preview.contains(w.as_str()))
+            .count();
+        std::cmp::Reverse(matched)
+    });
+}
+
 pub(crate) fn source_candidates(text: &str, query: &str) -> Option<Vec<Value>> {
     let result: Value = serde_json::from_str(text).ok()?;
     let mut candidates: Vec<_> = result["content"]
@@ -349,20 +366,7 @@ pub(crate) fn source_candidates(text: &str, query: &str) -> Option<Vec<Value>> {
             Some(candidate)
         })
         .collect();
-    let words = evidence_words(query);
-    candidates.sort_by_cached_key(|candidate| {
-        let description = format!(
-            "{} {}",
-            candidate["title"].as_str().unwrap_or_default(),
-            candidate["preview"].as_str().unwrap_or_default(),
-        )
-        .to_lowercase();
-        let matches = words
-            .iter()
-            .filter(|word| description.contains(word.as_str()))
-            .count();
-        std::cmp::Reverse(matches)
-    });
+    rank_search_hits(&mut candidates, query);
     (!candidates.is_empty()).then_some(candidates)
 }
 
@@ -383,7 +387,26 @@ pub(crate) fn untried_source_candidates(observations: &[Value]) -> Option<Vec<Va
         search["result"].as_str()?,
         search["args"]["query"].as_str().unwrap_or_default(),
     )?;
+    let words = evidence_words(search["args"]["query"].as_str().unwrap_or_default());
+    let short_korean_terms = words
+        .iter()
+        .filter(|w| w.chars().count() == 2 && w.chars().all(|c| ('가'..='힣').contains(&c)))
+        .count()
+        >= 2;
     candidates.retain(|candidate| {
+        if short_korean_terms {
+            let description = format!(
+                "{} {}",
+                candidate["title"].as_str().unwrap_or_default(),
+                candidate["preview"].as_str().unwrap_or_default()
+            )
+            .to_lowercase();
+            if !description.trim().is_empty()
+                && !words.iter().any(|w| description.contains(w.as_str()))
+            {
+                return false;
+            }
+        }
         candidate["url"]
             .as_str()
             .is_some_and(|url| !opened.contains(&url))
@@ -1007,7 +1030,10 @@ fn report_originals(observations: &[Value], index: &str, byte_limit: usize) -> V
 fn evidence_words(query: &str) -> Vec<String> {
     query
         .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| word.chars().count() >= 3)
+        .filter(|word| {
+            word.chars().count() >= 3
+                || (word.chars().count() == 2 && word.chars().all(|c| ('가'..='힣').contains(&c)))
+        })
         .map(str::to_lowercase)
         .filter(|word| {
             !matches!(

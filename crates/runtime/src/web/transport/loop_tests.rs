@@ -540,3 +540,28 @@ async fn no_search_hits_explain_engine_availability() -> Result<()> {
     assert_counts(1, 1);
     Ok(())
 }
+
+#[tokio::test]
+async fn invalid_quote_arguments_keep_ranked_korean_search_cards() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let rt = Runtime::open(config(&dir)?)?;
+    let mut hits: Vec<_> = (0..6)
+        .map(
+            |i| json!({"url":format!("https://example.org/test{i}"),"title":"검사 및 시험 계획서"}),
+        )
+        .collect();
+    hits.push(json!({"url":URL,"title":"인천 부평 맛집","content":"부평시장 식당 목록"}));
+    respond("application/json", json!({"results":hits}).to_string());
+    respond("text/html", "<main>식당 목록을 확인하세요.</main>");
+    let r=simulate_mode(&rt,"인천 부평의 맛집을 소개해줘.",vec![
+        json!({"knowledge":true,"answer":"미확인","query":"인천 부평 맛집 추천","stable":false}),
+        json!({"kind":"tool","name":"research_report","args":{"claims":[]}}),
+        json!({"stop":true}),
+    ],true,2,Mode::ReadOnly).await?;
+    assert_eq!(r.calls, ["web_search", "fetch_url", "sources"], "{r:?}");
+    assert!(r.answer.contains("검색 후보"), "{r:?}");
+    assert_eq!(r.cards[0].url, URL);
+    assert!(!r.cards[0].verified);
+    assert_counts(2, 2);
+    Ok(())
+}
