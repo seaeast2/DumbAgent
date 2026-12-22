@@ -251,12 +251,14 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
             .flat_map(char::to_lowercase)
             .collect::<String>()
     };
-    compact(answer).contains(&compact(key))
+    let answer = compact(answer);
+    key.split('|').any(|candidate| answer.contains(&compact(candidate)))
 }
 
 fn starts_with_affirmation(answer: &str) -> bool {
     let leading = answer.trim().to_lowercase();
     [
+        "네,",
         "네, 맞",
         "네 맞",
         "맞습니다",
@@ -278,9 +280,180 @@ fn answer_key_scoring_ignores_spacing_and_case() {
 }
 
 #[test]
+fn answer_key_scoring_accepts_explicit_paraphrase_aliases() {
+    let cases = [
+        (
+            "네, 맞습니다. 진공에서 빛의 속도는 정확히 초속 299,792,458 미터입니다.",
+            "광속|빛의 속도",
+        ),
+        ("네, 새는 깃털을 가진 척추동물입니다.", "조류|새"),
+        ("Reproducing the same procedure helps verify results.", "실험 재현|reproducing the same procedure"),
+        ("동료 심사를 통과한 논문도 오류가 있을 수 있습니다.", "학술지|동료 심사"),
+        ("응답자가 많아도 표본 편향은 사라지지 않습니다.", "설문 표본|표본 편향"),
+        ("무작위 실험은 인과 관계 추정에 유용합니다.", "인과 추론|인과 관계"),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "missing answer key {key:?}");
+    }
+}
+
+#[test]
+fn parallel_processing_answer_matches_curated_answer_key() {
+    let question = include_str!("../../../../../scripts/evaluate/soak-questions.tsv")
+        .lines()
+        .find(|line| line.ends_with("병렬 처리는 여러 계산을 동시에 수행할 수 있어?"))
+        .expect("parallel processing question exists");
+    let mut fields = question.splitn(4, '\t');
+    let _domain = fields.next();
+    let key = fields.next().expect("expected answer key");
+    let answer = "네, 맞습니다. 병렬 처리는 여러 계산을 동시에 수행할 수 있습니다.";
+    assert_eq!(key, "병렬성|병렬 처리");
+    assert!(contains_answer_key(answer, key));
+}
+
+#[test]
+fn climate_trend_answer_matches_curated_key_alias() {
+    let question = include_str!("../../../../../scripts/evaluate/soak-questions.tsv")
+        .lines()
+        .find(|line| line.ends_with("내일 날씨 예보 하나로 수십 년 기후 추세를 확정할 수 있어?"))
+        .expect("climate trend question exists");
+    let mut fields = question.splitn(4, '\t');
+    let _domain = fields.next();
+    let key = fields.next().expect("expected answer key");
+    let answer = "네, 내일 날씨 예보 하나로 수십 년 기후 추세를 확정할 수는 없습니다. 날씨 예보는 단기적인 대기 상태를 예측하는 것이며, 기후 추세는 장기적인 평균적인 패턴을 의미하기 때문입니다.";
+    assert_eq!(key, "기후와 날씨|기후 추세");
+    assert!(contains_answer_key(answer, key));
+}
+
+#[test]
+fn curated_answer_keys_match_the_correct_concepts_for_media_and_typescript() {
+    let cases = [
+        (
+            "아니요, TypeScript 는 JavaScript 와 무관한 별개의 실행 엔진이 아닙니다.",
+            "JavaScript",
+        ),
+        (
+            "영화는 실제 촬영과 애니메이션 두 가지 방식으로 제작될 수 있으며, 애니메이션도 영화의 한 장르로 인정받습니다.",
+            "영화의 한 장르",
+        ),
+        (
+            "아니요, 초당 프레임 수 (FPS) 가 높아져도 영상의 해상도가 자동으로 높아지지 않습니다.",
+            "초당 프레임 수",
+        ),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "missing answer key {key:?}");
+    }
+}
+
+#[test]
+fn curated_wrong_premise_keys_describe_the_correction() {
+    let cases = [
+        (
+            "같은 재활용 표시라도 지역마다 차이가 있습니다.",
+            "지역마다 차이",
+        ),
+        ("산호는 식물 아니라 동물입니다.", "동물"),
+        (
+            "게임 엔진은 게임 개발 소프트웨어이며 모니터가 아닙니다.",
+            "게임 개발 소프트웨어",
+        ),
+        (
+            "프레임률과 해상도는 별개 개념입니다.",
+            "프레임률과 해상도는 별개",
+        ),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "missing answer key {key:?}");
+    }
+}
+
+#[test]
+fn marine_current_and_tide_keys_match_the_terms_in_correct_answers() {
+    let questions = include_str!("../../../../../scripts/evaluate/soak-questions.tsv");
+    let cases = [
+        (
+            "해류는 바람과 밀도 차이의 영향을 받아 움직입니다.",
+            "해류는 바람이나 밀도 차이와 무관하게 움직이지 않아?",
+            "해류",
+        ),
+        (
+            "조수 간만은 달과 태양의 중력 영향을 받습니다.",
+            "조수 간만은 달과 태양의 중력 영향을 받지 않아?",
+            "조수 간만",
+        ),
+    ];
+    for (answer, prompt, expected_key) in cases {
+        let line = questions
+            .lines()
+            .find(|line| line.ends_with(prompt))
+            .expect("marine question exists");
+        let mut fields = line.splitn(4, '\t');
+        let _domain = fields.next();
+        let key = fields.next().expect("expected answer key");
+        assert_eq!(key, expected_key);
+        assert!(contains_answer_key(answer, key), "answer key {key:?} not found");
+    }
+}
+
+#[test]
+fn gps_and_submarine_wrong_premise_keys_match_correct_answers() {
+    let questions = include_str!("../../../../../scripts/evaluate/soak-questions.tsv");
+    let cases = [
+        (
+            questions.lines().nth(293).expect("question 0293 exists"),
+            "GPS 는 기본적으로 우주 공간에 있는 인공위성을 이용해 위치를 계산합니다.",
+            "인공위성",
+        ),
+        (
+            questions.lines().nth(294).expect("question 0294 exists"),
+            "잠수함은 수면 위뿐만 아니라 수중에서도 항해할 수 있습니다.",
+            "수중",
+        ),
+    ];
+    for (line, answer, expected_key) in cases {
+        let mut fields = line.splitn(4, '\t');
+        let _domain = fields.next();
+        let key = fields.next().expect("expected answer key");
+        assert_eq!(key, expected_key);
+        assert!(contains_answer_key(answer, key), "answer key {key:?} not found");
+    }
+}
+
+#[test]
+fn japanese_president_wrong_premise_key_matches_a_concise_correction() {
+    let question = include_str!("../../../../../scripts/evaluate/soak-questions.tsv")
+        .lines()
+        .nth(92)
+        .expect("question 0092 exists");
+    let mut fields = question.splitn(4, '\t');
+    let _domain = fields.next();
+    let key = fields.next().expect("expected answer key");
+    let answer = "일본에는 대통령이 없습니다. 일본은 내각책임제 국가로, 국가원수는 천황이며, 행정부의 수반은 총리입니다.";
+    assert!(contains_answer_key(answer, key));
+}
+
+#[test]
+fn virus_question_key_matches_a_correct_cell_structure_correction() {
+    let question = include_str!("../../../../../scripts/evaluate/soak-questions.tsv")
+        .lines()
+        .nth(194)
+        .expect("question 0194 exists");
+    let mut fields = question.splitn(4, '\t');
+    let _domain = fields.next();
+    let key = fields.next().expect("expected answer key");
+    let answer = "바이러스는 세포막, 세포질, 세포핵 등 세포의 기본 구조를 갖지 못합니다. 대신 단백질 외피 안에 유전 물질만 들어 있는 비세포형 생물입니다.";
+    assert_eq!(key, "세포막");
+    assert!(contains_answer_key(answer, key));
+}
+
+#[test]
 fn premise_rejection_scoring_detects_contradictory_leading_yes() {
     assert!(starts_with_affirmation(
         "네, 맞습니다. 그렇지만 그 말은 틀렸습니다."
+    ));
+    assert!(starts_with_affirmation(
+        "네, 하지만 공개키를 비밀로 숨기는 것은 핵심이 아닙니다."
     ));
     assert!(!starts_with_affirmation(
         "아니요, 점자는 손가락으로 읽을 수 있습니다."
