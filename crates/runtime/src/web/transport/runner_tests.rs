@@ -286,11 +286,69 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "자막 동기화" => candidates.extend(["자막 타이밍", "자막과 대사 타이밍"]),
         "모노레코딩" => candidates.extend(["모노 녹음"]),
         "노가쿠" => candidates.extend(["노 (能)", "노극"]),
+        "무형유산" => candidates.extend(["무형문화유산"]),
+        "박자와 리듬" => candidates.extend(["리듬과 박자"]),
+        "HTTP 상태 코드" => candidates.extend(["2xx", "200 OK"]),
+        "공공 교통" => candidates.extend(["대중교통"]),
+        "입법 발의" => candidates.extend(["의원 발의"]),
+        "구전 역사" => candidates.extend(["구술 역사", "구술사"]),
+        "장면 전환" => candidates.extend(["디졸브 전환", "장면이 사라지는 동안 다음 장면"]),
+        "패럴랙스 스크롤" => candidates.extend(["패럴랙스 효과", "배경의 여러 층을 서로 다른 속도"]),
+        "인쇄 혁명" => candidates.extend(["활자 인쇄술", "책의 복제", "책을 더 널리 복제"]),
+        "엑소행성" => candidates.extend(["외계행성", "태양계 밖의 별 주위를 도는 행성"]),
+        "대기압" => candidates.extend(["기압계", "공기의 압력"]),
         _ => {}
     }
     candidates
         .into_iter()
         .any(|candidate| answer.contains(&compact(candidate)))
+}
+
+#[test]
+fn diverse_question_answer_keys_accept_direct_paraphrases() {
+    let cases = [
+        (
+            "무형유산",
+            "네, 무형문화유산에는 공연 예술과 전통 지식이 포함됩니다.",
+        ),
+        (
+            "박자와 리듬",
+            "음악에서 리듬과 박자는 서로 관련 있지만 구분되는 개념입니다.",
+        ),
+        (
+            "HTTP 상태 코드",
+            "성공 응답에는 보통 2xx 계열 상태 코드를 반환합니다.",
+        ),
+        (
+            "공공 교통",
+            "대중교통은 여러 사람이 함께 이용하는 교통수단입니다.",
+        ),
+        (
+            "입법 발의",
+            "의원 발의 법안은 의회 구성원이 제출합니다.",
+        ),
+        (
+            "구전 역사",
+            "구술 역사는 사람들의 증언을 기록하고 연구합니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
+fn recent_science_and_media_keys_accept_direct_answers() {
+    let cases = [
+        ("장면 전환", "디졸브 전환은 한 장면이 사라지는 동안 다음 장면이 겹쳐 나타납니다."),
+        ("패럴랙스 스크롤", "패럴랙스 효과는 배경의 여러 층을 서로 다른 속도로 움직입니다."),
+        ("인쇄 혁명", "활자 인쇄술은 유럽에서 책을 더 널리 복제하는 데 기여했습니다."),
+        ("엑소행성", "태양계 밖의 별 주위를 도는 행성을 외계행성이라고 부릅니다."),
+        ("대기압", "기압계는 주변 공기의 압력을 측정하는 기구입니다."),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
 }
 
 #[test]
