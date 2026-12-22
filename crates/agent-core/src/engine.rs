@@ -645,18 +645,18 @@ impl Turn {
             // For a fact check, keep URLs out of generation. Only propose a URL
             // returned by this search. The normal network approval still applies.
             if !draft && self.preliminary.is_some() && !final_only {
+                if web_evidence == Some(prompt::WebEvidenceStep::Report)
+                    && let Some(report) =
+                        prompt::indexed_passage(&self.context.task, &self.context.observations)
+                {
+                    return Ok(report);
+                }
                 if let Some(candidate) = candidates.as_ref().and_then(|rows| rows.first()) {
                     self.recovery.insufficient = false;
                     return Ok(Action::Tool {
                         name: "fetch_url".into(),
                         args: json!({"url":candidate["url"]}),
                     });
-                }
-                if web_evidence == Some(prompt::WebEvidenceStep::Report)
-                    && let Some(report) =
-                        prompt::indexed_passage(&self.context.task, &self.context.observations)
-                {
-                    return Ok(report);
                 }
                 if web_evidence == Some(prompt::WebEvidenceStep::Sources) {
                     return Ok(Action::Tool {

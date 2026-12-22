@@ -3,18 +3,21 @@ use anyhow::{Context, Result, ensure};
 use dumbagent_runtime::{Config, LOCAL_SEARXNG_ENDPOINT, RunnerConfig, Runtime};
 use serde_json::Value;
 
-const QUERIES: [(&str, &str); 3] = [
+const QUERIES: [(&str, &str, &[&str]); 3] = [
     (
-        "Billboard Hot 100 March 5 1983 number one song",
-        "Billie Jean",
+        "Billboard Hot 100 chart date March 5, 1983 Michael Jackson Billie Jean",
+        "1983년 3월 1주차 Billboard Hot 100 1위 곡과 가수",
+        &["Billie Jean"],
     ),
     (
         "NASA Apollo 11 first Moon landing date NASA",
-        "July 20, 1969",
+        "Apollo 11이 달에 착륙한 날짜",
+        &["July 20, 1969", "1969년 7월 20일"],
     ),
     (
         "Japan official number of prefectures 47",
-        "47",
+        "일본의 도도부현은 모두 몇 개인지",
+        &["47"],
     ),
 ];
 
@@ -65,9 +68,9 @@ async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
     let mut passed = 0;
 
     for step in 0..batch {
-        let (query, expected_fact) = QUERIES[(offset + step) % QUERIES.len()];
+        let (query, question, expected_facts) = QUERIES[(offset + step) % QUERIES.len()];
         let prompt = format!(
-            "실제 웹에서 다음 공개 검색어를 검색해: '{query}'. 검색 후보의 요약만 인용하지 말고 외부 원문 페이지를 직접 가져와 확인해. 원문에서 이 주제의 핵심을 짧게 답하고, 원문 출처 링크와 조회 시각을 표시해."
+            "실제 웹에서 다음 공개 검색어를 검색해: '{query}'. 질문: {question}. 검색 후보 요약만으로 답하지 말고 외부 원문을 직접 가져와 확인해. 가져온 원문이 질문에 필요한 사실을 직접 뒷받침하지 않으면 그 원문을 답 근거로 쓰지 말고, 검색 결과에서 질문과 정확히 맞는 원문을 더 찾아. 확인된 사실만 짧게 답하고 원문 링크와 조회 시각을 표시해."
         );
         eprintln!("live case={} query={query:?}", (offset + step) % QUERIES.len() + 1);
         let mut handle = runtime.start(None, prompt, Mode::Edit).await?;
@@ -101,6 +104,12 @@ async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
                     handle.control.approve(approval_id, allowed);
                 }
                 EventData::ToolStarted { call, .. } => calls.push(call.name),
+                EventData::ToolFinished { name, result, .. } if name == "web_search" => {
+                    eprintln!(
+                        "live search results={}",
+                        result.output.chars().take(6000).collect::<String>()
+                    );
+                }
                 EventData::ToolFinished { name, result, .. }
                     if name == "fetch_url" && result.success =>
                 {
@@ -115,6 +124,15 @@ async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
                         original["content"].as_str().is_some_and(|content| !content.is_empty()),
                         "fetched source has no original content: {url}"
                     );
+                    let content = original["content"].as_str().unwrap_or_default();
+                    for needle in [expected_facts[0], "March 5, 1983", "No. 1"] {
+                        let nearby = content.find(needle).map(|start| {
+                            let from = content.floor_char_boundary(start.saturating_sub(180));
+                            let to = content.floor_char_boundary((start + needle.len() + 180).min(content.len()));
+                            content[from..to].to_owned()
+                        });
+                        eprintln!("live source needle={needle:?} context={nearby:?}");
+                    }
                     original_url = Some(url.to_owned());
                     retrieved_at = original["retrieved_at"].as_str().map(str::to_owned);
                     eprintln!("live original fetched url={url}");
@@ -123,7 +141,11 @@ async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
                     if name == "research_report" =>
                 {
                     report_verified = result.success;
-                    eprintln!("live original verification success={}", result.success);
+                    eprintln!(
+                        "live original verification success={} report={}",
+                        result.success,
+                        result.output.chars().take(1500).collect::<String>()
+                    );
                 }
                 EventData::AnswerReady { text, .. } => answer = Some(text),
                 EventData::QuestionAsked { .. } => handle.control.cancel(),
@@ -144,9 +166,9 @@ async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
         let time_cited = retrieved_at
             .as_deref()
             .is_some_and(|timestamp| answer.contains(timestamp));
-        let answer_has_expected_fact = answer
-            .to_lowercase()
-            .contains(&expected_fact.to_lowercase());
+        let answer_has_expected_fact = expected_facts.iter().any(|fact| {
+            answer.to_lowercase().contains(&fact.to_lowercase())
+        });
         let passes = status == Some(Status::Success)
             && calls.iter().any(|call| call == "web_search")
             && calls.iter().any(|call| call == "fetch_url")

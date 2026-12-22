@@ -475,6 +475,61 @@ impl ChartWeek {
                 return Some(row);
             }
         }
+        static ENGLISH_DATE: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new(
+                r"(?i)\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+([0-9]{1,2}),\s*([0-9]{4})\b",
+            )
+            .unwrap()
+        });
+        let mut dates = ENGLISH_DATE.captures_iter(text).peekable();
+        while let Some(c) = dates.next() {
+            let month = match c[1].to_ascii_lowercase().as_str() {
+                "january" => 1,
+                "february" => 2,
+                "march" => 3,
+                "april" => 4,
+                "may" => 5,
+                "june" => 6,
+                "july" => 7,
+                "august" => 8,
+                "september" => 9,
+                "october" => 10,
+                "november" => 11,
+                "december" => 12,
+                _ => continue,
+            };
+            let day = c[2].parse::<u8>().ok()?;
+            if c[3] != self.year
+                || month != self.month
+                || !(1..=31).contains(&day)
+                || (day - 1) / 7 + 1 != self.week
+            {
+                continue;
+            }
+            let date = c.get(0)?;
+            let mut prefix_end = date.start();
+            let start = loop {
+                let Some(position) = text[..prefix_end].rfind(['.', '!', '?', '\n', '\r']) else {
+                    break 0;
+                };
+                let abbreviation = text[..position]
+                    .split_whitespace()
+                    .next_back()
+                    .is_some_and(|word| word.eq_ignore_ascii_case("no"));
+                if text.as_bytes()[position] == b'.' && abbreviation {
+                    prefix_end = position;
+                    continue;
+                }
+                break position + 1;
+            };
+            let end = text[date.end()..]
+                .find(['.', '!', '?', '\n', '\r'])
+                .map_or(text.len(), |position| date.end() + position + 1);
+            let row = text[start..end].trim();
+            if row.len() <= 800 {
+                return Some(row);
+            }
+        }
         None
     }
 }
@@ -624,7 +679,7 @@ pub(crate) fn knowledge_request(task: &str, enabled: bool) -> ModelRequest {
             system.into()
         },
         user: task.to_owned(),
-        max_tokens: 192,
+        max_tokens: 384,
         json: true,
         ..Default::default()
     }
@@ -964,7 +1019,7 @@ impl WebEvidenceStep {
                     report_source = original["id"].as_str().map(str::to_owned);
                 }
                 input.insert("originals".into(), Value::Array(originals));
-                r#"Use only exact quotes from the supplied originals. Return {"kind":"tool","name":"research_report","args":{"claims":[{"source":"SOURCE_ID","quote":"Exact original sentence."}]}}. Copy the observed source ID and the shortest original sentences that answer the question. Copy the sentences verbatim and stop after the JSON."#
+                r#"Use only exact quotes from the supplied originals. First identify every concrete fact the user's question asks for, including names, dates, ranks and quantities. Quote the shortest original sentence that directly states those facts; do not quote a biography, introduction, or nearby context that omits them. If the excerpt does not directly support the requested fact, do not report an unrelated quote as evidence; ask for another relevant original. Return {"kind":"tool","name":"research_report","args":{"claims":[{"source":"SOURCE_ID","quote":"Exact original sentence."}]}}. Copy the sentence verbatim and stop after the JSON."#
             }
             Self::Answer
                 if has_verified_web_quotes(last_result)
@@ -2086,6 +2141,7 @@ mod history_tests {
 
 #[test]
 fn knowledge_routing_separates_search_and_rejects_unverified_urls() -> Result<()> {
+    assert_eq!(knowledge_request("공개 사실 질문", true).max_tokens, 384);
     let reply = |v: Value| ModelReply {
         text: v.to_string(),
         finish_reason: "stop".into(),
@@ -2130,6 +2186,29 @@ fn preview_can_only_locate_an_exact_passage_from_the_same_original() {
     };
     assert_eq!(name, "research_report");
     assert_eq!(args["claims"][0], json!({"source":"S2","quote":quote}));
+}
+
+#[test]
+fn indexed_passage_extracts_the_english_source_sentence_for_a_korean_chart_week() {
+    let url = "https://www.billboard.com/pro/charts-1983/";
+    let quote = "When ‘Billie Jean’ ascended to No. 1 on the Billboard Hot 100 dated March 5, 1983, Jackson topped four pop and R&B charts simultaneously.";
+    let task = "1983년 3월 1주차 빌보드 1위곡을 알려줘.";
+    let observations = vec![
+        json!({"name":"web_search","ok":true,"result":json!({"content":[
+            {"url":url,"preview":"Michael Jackson's Billie Jean reached No. 1 on the dated March 5, 1983 chart."}
+        ]}).to_string()}),
+        json!({"name":"fetch_url","ok":true,"result":json!({
+            "source":url,"retrieved_at":"now","content":format!("Intro. {quote} More text.")
+        }).to_string()}),
+        json!({"name":"sources","ok":true,"result":json!({
+            "S2":{"kind":"original","location":url,"retrieved_at":"now"}
+        }).to_string()}),
+    ];
+    let Some(Action::Tool { name, args }) = indexed_passage(task, &observations) else {
+        panic!("expected the exact dated chart sentence");
+    };
+    assert_eq!(name, "research_report");
+    assert_eq!(args["claims"][0]["quote"], quote);
 }
 
 #[test]
@@ -2178,6 +2257,10 @@ fn korean_chart_dates_are_bound_to_the_requested_issue() {
     assert!(!chart_week_mismatch(
         "1983년 03월 2주차 차트",
         "> 3월 08일 노래"
+    ));
+    assert!(!chart_week_mismatch(
+        task,
+        "> When ‘Billie Jean’ ascended to No. 1 on the Billboard Hot 100 dated March 5, 1983, Jackson became the first artist to top four pop and R&B charts simultaneously."
     ));
     assert!(!chart_week_mismatch("1983년 연간 차트", "> 12월 8일 노래"));
 }

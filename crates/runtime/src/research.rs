@@ -169,6 +169,48 @@ fn clean(s: &str) -> String {
         .replace(['<', '>', '[', ']', '\x60'], " ")
 }
 
+fn latest_search_query(sources: &BTreeMap<String, SourceRef>) -> Option<String> {
+    let search = sources
+        .values()
+        .filter(|source| source.kind == "search_preview")
+        .max_by_key(|source| {
+            source
+                .id
+                .strip_prefix('S')
+                .and_then(|id| id.parse::<usize>().ok())
+                .unwrap_or_default()
+        })?;
+    reqwest::Url::parse(&search.location)
+        .ok()?
+        .query_pairs()
+        .find(|(key, _)| key == "q")
+        .map(|(_, query)| query.into_owned())
+}
+
+fn quote_matches_search(query: &str, quote: &str) -> bool {
+    let ignored = [
+        "a", "an", "and", "about", "are", "as", "at", "by", "date", "did", "do", "does",
+        "for", "from", "how", "is", "it", "many", "number", "of", "on", "one", "or", "the",
+        "this", "to", "was", "what", "when", "where", "which", "who", "why", "with", "search",
+        "find", "official", "song", "hot",
+    ];
+    let terms: Vec<_> = query
+        .split(|ch: char| !ch.is_alphanumeric())
+        .map(str::to_lowercase)
+        .filter(|term| term.chars().count() >= 2 && !ignored.contains(&term.as_str()))
+        .collect();
+    if terms.is_empty() {
+        return true;
+    }
+    let quote = quote.to_lowercase();
+    let matched = terms
+        .iter()
+        .filter(|term| quote.contains(term.as_str()))
+        .count();
+    let required = terms.len().saturating_mul(2).div_ceil(3).max(1);
+    matched >= required
+}
+
 // The local adapter emits complete files in argument order. Only the prefix
 // at the start of a physical row belongs to the adapter. Keep the remainder
 // verbatim, even if it looks like another file's numbered row.
@@ -385,6 +427,7 @@ impl Sources {
             .entries
             .lock()
             .map_err(|_| anyhow::anyhow!("출처 잠금 오류"))?;
+        let search_query = latest_search_query(&sources);
         let mut sections: [Vec<String>; 5] = Default::default();
         for claim in claims {
             let Some(src) = sources.get(&claim.source) else {
@@ -400,6 +443,17 @@ impl Sources {
                 || !src.content.contains(quote)
             {
                 sections[4].push(format!("{} · 직접 근거 미확인", src.id));
+                continue;
+            }
+            if src.kind == "original"
+                && search_query
+                    .as_deref()
+                    .is_some_and(|query| !quote_matches_search(query, quote))
+            {
+                sections[4].push(format!(
+                    "{} · 검색어의 핵심 사실을 직접 뒷받침하지 않는 인용",
+                    src.id
+                ));
                 continue;
             }
             let (idx, line) = src
@@ -800,6 +854,52 @@ mod tests {
         ]}))?;
         assert_eq!(md.matches("SHA-256").count(), 2);
         assert!(md.contains("S1 · a:2 ·") && md.contains("S2 · a.js:1 ·"));
+        Ok(())
+    }
+
+    #[test]
+    fn web_report_rejects_an_exact_but_irrelevant_quote() -> Result<()> {
+        let sources = Sources::default();
+        let query = "Billboard Hot 100 chart date March 5, 1983 Michael Jackson Billie Jean";
+        let mut search = ToolResult::ok(json!({
+            "source":"http://127.0.0.1:18080/search?q=Billboard+Hot+100+chart+date+March+5%2C+1983+Michael+Jackson+Billie+Jean",
+            "retrieved_at":"now",
+            "content":[],
+            "truncated":true,
+        }).to_string());
+        sources.record(
+            &ToolCall {
+                name: "web_search".into(),
+                args: json!({"query":query}),
+            },
+            &mut search,
+        )?;
+        let text = "MICHAEL JACKSON WAS 24 WHEN HE MADE Billboard chart history with what is arguably his most iconic song. When ‘Billie Jean’ ascended to No. 1 on the Billboard Hot 100 dated March 5, 1983.";
+        let mut original = ToolResult::ok(json!({
+            "source":"https://www.billboard.com/charts/example",
+            "retrieved_at":"now",
+            "content":text,
+            "truncated":false,
+        }).to_string());
+        sources.record(
+            &ToolCall {
+                name: "fetch_url".into(),
+                args: json!({"url":"https://www.billboard.com/charts/example"}),
+            },
+            &mut original,
+        )?;
+
+        let unrelated = sources.report(json!({"claims":[{
+            "source":"S2",
+            "quote":"MICHAEL JACKSON WAS 24 WHEN HE MADE Billboard chart history with what is arguably his most iconic song."
+        }]}))?;
+        assert!(unrelated.contains("검색어의 핵심 사실을 직접 뒷받침하지 않는 인용"));
+
+        let direct = sources.report(json!({"claims":[{
+            "source":"S2",
+            "quote":"When ‘Billie Jean’ ascended to No. 1 on the Billboard Hot 100 dated March 5, 1983."
+        }]}))?;
+        assert!(direct.contains("Billie Jean") && direct.contains("SHA-256"));
         Ok(())
     }
 

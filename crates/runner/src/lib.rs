@@ -296,6 +296,16 @@ impl Runner {
                     "\n{stage} 실제 배치 · CPU {cpu} / GPU {gpu} 레이어"
                 ));
             }
+            if let Some(stats) = &reply.stats
+                && let (Some(tps), Some(decode_ms)) =
+                    (stats["decode_tps"].as_f64(), stats["decode_ms"].as_f64())
+                && tps.is_finite()
+                && decode_ms.is_finite()
+            {
+                report.push_str(&format!(
+                    "\n{stage} 생성 속도 · {tps:.1} tok/s (디코딩 {decode_ms:.1}ms)"
+                ));
+            }
             let metrics = reply
                 .stats
                 .map_or_else(|| "미측정".to_owned(), |v| v.to_string());
