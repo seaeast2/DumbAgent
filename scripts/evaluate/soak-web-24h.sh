@@ -8,7 +8,7 @@ config="$root/docs/qwen35-9b-q5.json"
 model=q9
 cargo_bin=$(command -v cargo || printf '%s/.cargo/bin/cargo' /home/hlee221212)
 duration_seconds=86400
-context_tokens=6144
+context_tokens=8192
 initial_question_offset=0
 while (($#)); do
     case "$1" in
