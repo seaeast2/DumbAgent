@@ -111,6 +111,8 @@ pub struct RunnerModel {
     pub backend: String,
     pub ready: bool,
     pub resident: bool,
+    #[serde(default)]
+    pub thinking_tokens: usize,
 }
 
 pub struct Runner {

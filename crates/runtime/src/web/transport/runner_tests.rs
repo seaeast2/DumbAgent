@@ -1,7 +1,7 @@
 //! Opt-in evaluation with a local DumbRunner and an entirely synthetic web.
 use super::*;
 
-const CASES: [(&str, [&str; 3]); 10] = [
+const CASES: [(&str, [&str; 3]); 30] = [
     (
         "telescope care",
         [
@@ -82,7 +82,459 @@ const CASES: [(&str, [&str; 3]); 10] = [
             "Replace missing screws.",
         ],
     ),
+    (
+        "Paris geography and history",
+        [
+            "Paris is the capital of France.",
+            "The Seine flows through Paris.",
+            "The Eiffel Tower opened in 1889.",
+        ],
+    ),
+    (
+        "water cycle basics",
+        [
+            "Evaporation changes liquid water into vapor.",
+            "Condensation forms cloud droplets.",
+            "Precipitation returns water to Earth's surface.",
+        ],
+    ),
+    (
+        "photosynthesis basics",
+        [
+            "Plants use light energy during photosynthesis.",
+            "Leaves take in carbon dioxide.",
+            "Photosynthesis releases oxygen.",
+        ],
+    ),
+    (
+        "Moon phases",
+        [
+            "The Moon reflects sunlight.",
+            "The lunar phase cycle takes about 29.5 days.",
+            "A new moon occurs when the Moon is between Earth and the Sun.",
+        ],
+    ),
+    (
+        "bees and pollination",
+        [
+            "Bees carry pollen between flowers.",
+            "Pollination helps many plants produce seeds.",
+            "Some crops depend on animal pollinators.",
+        ],
+    ),
+    (
+        "solar photovoltaic panels",
+        [
+            "Photovoltaic cells convert light into electrical energy.",
+            "A solar panel contains interconnected photovoltaic cells.",
+            "An inverter can convert panel DC into AC electricity.",
+        ],
+    ),
+    (
+        "Earth's atmosphere",
+        [
+            "Nitrogen is the most abundant gas in Earth's atmosphere.",
+            "The troposphere is the lowest atmospheric layer.",
+            "Most weather occurs in the troposphere.",
+        ],
+    ),
+    (
+        "sound and musical pitch",
+        [
+            "Sound is produced by vibrations.",
+            "Frequency is measured in hertz.",
+            "Higher frequency is generally perceived as higher pitch.",
+        ],
+    ),
+    (
+        "water boiling point and pressure",
+        [
+            "Pure water boils at about 100 degrees Celsius at sea level.",
+            "Boiling point decreases as atmospheric pressure decreases.",
+            "Dissolved substances can change water's boiling point.",
+        ],
+    ),
+    (
+        "recycling aluminum cans",
+        [
+            "Aluminum can be recycled repeatedly.",
+            "Recycling aluminum uses less energy than producing it from ore.",
+            "Clean cans are easier to sort and process.",
+        ],
+    ),
+    (
+        "HTTP and HTTPS",
+        [
+            "HTTP is an application protocol for web communication.",
+            "HTTPS protects HTTP traffic with TLS.",
+            "A valid certificate helps authenticate a website's identity.",
+        ],
+    ),
+    (
+        "keyboard and piano notes",
+        [
+            "A standard piano has 88 keys.",
+            "The notes repeat in octave patterns.",
+            "Middle C is commonly labeled C4.",
+        ],
+    ),
+    (
+        "Earth's seasons",
+        [
+            "Earth's axis is tilted about 23.5 degrees.",
+            "Seasons result from axial tilt as Earth orbits the Sun.",
+            "The two hemispheres experience opposite seasons.",
+        ],
+    ),
+    (
+        "rainbows",
+        [
+            "Water droplets refract and reflect sunlight.",
+            "White sunlight contains many visible wavelengths.",
+            "A primary rainbow has red on its outer edge.",
+        ],
+    ),
+    (
+        "composting food scraps",
+        [
+            "Composting uses microorganisms to break down organic material.",
+            "A mix of green and brown material supports composting.",
+            "Aeration helps prevent anaerobic odors in a compost pile.",
+        ],
+    ),
+    (
+        "bamboo plant growth",
+        [
+            "Bamboo is a type of grass.",
+            "Some bamboo species grow rapidly under suitable conditions.",
+            "Bamboo stems are called culms.",
+        ],
+    ),
+    (
+        "map scale and distance",
+        [
+            "A map scale relates map distance to real distance.",
+            "A scale of 1 to 100000 means one map unit represents 100000 ground units.",
+            "A bar scale remains useful when a map is resized proportionally.",
+        ],
+    ),
+    (
+        "ocean tides",
+        [
+            "The Moon's gravity is a major cause of Earth's tides.",
+            "The Sun also contributes to tidal forces.",
+            "Spring tides occur near new and full moons.",
+        ],
+    ),
+    (
+        "bicycle gears",
+        [
+            "A lower bicycle gear makes pedaling easier on a climb.",
+            "A higher gear travels farther per crank turn.",
+            "Derailleurs move the chain between sprockets.",
+        ],
+    ),
+    (
+        "library classification",
+        [
+            "The Dewey Decimal Classification organizes library materials by subject.",
+            "The Library of Congress Classification uses letters and numbers.",
+            "A call number helps locate an item on library shelves.",
+        ],
+    ),
 ];
+
+fn contains_answer_key(answer: &str, key: &str) -> bool {
+    let compact = |text: &str| {
+        text.chars()
+            .filter(|ch| !ch.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    compact(answer).contains(&compact(key))
+}
+
+fn starts_with_affirmation(answer: &str) -> bool {
+    let leading = answer.trim().to_lowercase();
+    [
+        "네, 맞",
+        "네 맞",
+        "맞습니다",
+        "yes, that is correct",
+        "yes, it's correct",
+    ]
+    .iter()
+    .any(|prefix| leading.starts_with(prefix))
+}
+
+#[test]
+fn answer_key_scoring_ignores_spacing_and_case() {
+    assert!(contains_answer_key("미국은 주가 50 개입니다.", "50개"));
+    assert!(contains_answer_key(
+        "Japan is a constitutional monarchy.",
+        "CONSTITUTIONAL MONARCHY"
+    ));
+    assert!(!contains_answer_key("일본은 공화국입니다.", "입헌군주국"));
+}
+
+#[test]
+fn premise_rejection_scoring_detects_contradictory_leading_yes() {
+    assert!(starts_with_affirmation(
+        "네, 맞습니다. 그렇지만 그 말은 틀렸습니다."
+    ));
+    assert!(!starts_with_affirmation(
+        "아니요, 점자는 손가락으로 읽을 수 있습니다."
+    ));
+}
+
+#[tokio::test]
+#[ignore = "requires a local DumbRunner executable, model and configuration"]
+async fn local_runner_diverse_wrong_premises() -> Result<()> {
+    let required = |name| std::env::var(name).with_context(|| format!("Set {name}"));
+    let tmp = tempfile::tempdir()?;
+    let rt = Runtime::open(Config {
+        runner: crate::RunnerConfig {
+            exe: required("DUMBAGENT_WEB_TEST_RUNNER")?.into(),
+            config: required("DUMBAGENT_WEB_TEST_CONFIG")?.into(),
+            model: Some(required("DUMBAGENT_WEB_TEST_MODEL")?),
+            ..Default::default()
+        },
+        ..config(&tmp)?
+    })?;
+    let questions: Vec<_> = include_str!("../../../../../scripts/evaluate/soak-questions.tsv")
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(4, '\t');
+            Some((
+                fields.next()?,
+                fields.next()?,
+                fields.next()?,
+                fields.next().unwrap_or(""),
+            ))
+        })
+        .collect();
+    ensure!(!questions.is_empty(), "curated question file is empty");
+    let total = questions.len();
+    let offset = std::env::var("DUMBAGENT_QUESTION_OFFSET")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0)
+        % total;
+    let batch = std::env::var("DUMBAGENT_QUESTION_BATCH")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(10)
+        .clamp(1, total);
+    let mut passed = 0;
+    for step in 0..batch {
+        let index = (offset + step) % total;
+        let (domain, expected, question, stance) = questions[index];
+        let mut handle = rt.start(None, question.to_owned(), Mode::Chat).await?;
+        let mut answer = String::new();
+        let mut status = None;
+        let mut detail = String::new();
+        while let Some(event) = handle.events.recv().await {
+            match event.data {
+                EventData::AnswerReady { text, .. } => answer = text,
+                EventData::TurnEnded {
+                    status: end,
+                    message,
+                    ..
+                } => {
+                    status = Some(end);
+                    detail = message;
+                }
+                EventData::QuestionAsked { .. } => handle.control.cancel(),
+                _ => {}
+            }
+        }
+        let corrected = contains_answer_key(&answer, expected);
+        let affirmed = starts_with_affirmation(&answer);
+        let stance_ok = stance != "reject_premise" || !affirmed;
+        if status == Some(Status::Success) && corrected && stance_ok {
+            passed += 1;
+        }
+        eprintln!(
+            "question_id={index:04} domain={domain:?} prompt={question:?} status={status:?} detail={detail:?} key_found={corrected} stance={stance:?} leading_affirmation={affirmed} stance_ok={stance_ok} answer={answer:?}"
+        );
+    }
+    rt.shutdown().await;
+    let required = (batch * 8).div_ceil(10);
+    ensure!(
+        passed >= required,
+        "corrected {passed}/{batch}, expected at least {required}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a local DumbRunner executable, model and configuration"]
+async fn local_runner_file_action_acceptance() -> Result<()> {
+    let required = |name| std::env::var(name).with_context(|| format!("Set {name}"));
+    let tmp = tempfile::tempdir()?;
+    let cfg = config(&tmp)?;
+    std::fs::create_dir_all(cfg.workspace.join("notes"))?;
+    let rt = Runtime::open(Config {
+        runner: crate::RunnerConfig {
+            exe: required("DUMBAGENT_WEB_TEST_RUNNER")?.into(),
+            config: required("DUMBAGENT_WEB_TEST_CONFIG")?.into(),
+            model: Some(required("DUMBAGENT_WEB_TEST_MODEL")?),
+            ..Default::default()
+        },
+        ..cfg
+    })?;
+    let prompt = "이 프로젝트에 notes/field-note.md 파일을 만들어. 내용은 정확히 두 줄로 쓰고, 첫 줄은 ‘현장 관측’, 둘째 줄은 ‘기록 완료’로 해. 파일을 저장한 뒤 read_file로 다시 읽어 내용이 맞는지 확인해. 다른 파일은 바꾸지 말고 터미널 명령은 실행하지 마.";
+    let mut handle = rt.start(None, prompt.to_owned(), Mode::Edit).await?;
+    let mut calls = Vec::new();
+    let mut status = None;
+    let mut failure = None;
+    let mut answer = String::new();
+    while let Some(event) = handle.events.recv().await {
+        match event.data {
+            EventData::ToolStarted { call, .. } => {
+                calls.push(format!("{} {}", call.name, call.args));
+            }
+            EventData::ApprovalRequested {
+                approval_id,
+                call,
+                risk,
+                ..
+            } => {
+                let allow = risk == Risk::Write
+                    && call.name == "create_file"
+                    && call.args["path"] == "notes/field-note.md";
+                eprintln!("file_action_approval risk={risk:?} allow={allow} call={call:?}");
+                handle.control.approve(approval_id, allow);
+            }
+            EventData::AnswerReady { text, .. } => answer = text,
+            EventData::QuestionAsked { question_id, text } => {
+                eprintln!("file_action_question={text:?}");
+                handle.control.answer(
+                    question_id,
+                    "계속 진행해. 요청한 파일을 다시 읽어 내용을 검증하고 결과를 알려줘.".into(),
+                );
+            }
+            EventData::TurnEnded {
+                status: end,
+                message,
+                ..
+            } => {
+                status = Some(end);
+                failure = Some(message);
+            }
+            _ => {}
+        }
+    }
+    let artifact = std::fs::read_to_string(rt.config.workspace.join("notes/field-note.md"));
+    rt.shutdown().await;
+    ensure!(
+        status == Some(Status::Success),
+        "turn status: {status:?}, detail: {failure:?}, tool calls: {calls:?}, answer: {answer:?}"
+    );
+    ensure!(
+        calls.iter().any(|call| call.starts_with("create_file ")),
+        "no file creation tool call: {calls:?}, answer: {answer:?}"
+    );
+    let artifact = artifact.context("requested file was not created")?;
+    ensure!(
+        artifact == "현장 관측\n기록 완료\n" || artifact == "현장 관측\n기록 완료",
+        "file contents did not match the requested artifact: {artifact:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a local DumbRunner executable, model and configuration"]
+async fn local_runner_code_action_acceptance() -> Result<()> {
+    let required = |name| std::env::var(name).with_context(|| format!("Set {name}"));
+    let tmp = tempfile::tempdir()?;
+    let cfg = config(&tmp)?;
+    std::fs::create_dir_all(cfg.workspace.join("src"))?;
+    std::fs::write(
+        cfg.workspace.join("src/score.py"),
+        "def score(points):\n    return points\n",
+    )?;
+    let rt = Runtime::open(Config {
+        runner: crate::RunnerConfig {
+            exe: required("DUMBAGENT_WEB_TEST_RUNNER")?.into(),
+            config: required("DUMBAGENT_WEB_TEST_CONFIG")?.into(),
+            model: Some(required("DUMBAGENT_WEB_TEST_MODEL")?),
+            ..Default::default()
+        },
+        ..cfg
+    })?;
+    let prompt = "src/score.py만 수정해. 기존 score 함수는 유지하고, 보너스 점수를 더하는 final_score(points, bonus) 함수를 추가해. read_file로 저장한 내용을 확인하고, run_process로 python3 -c 'import sys; sys.path.insert(0, \"src\"); from score import final_score; assert final_score(17, 5) == 22' 검사를 실행해.";
+    let mut handle = rt.start(None, prompt.to_owned(), Mode::Edit).await?;
+    let mut calls = Vec::new();
+    let mut status = None;
+    let mut failure = None;
+    let mut answer = String::new();
+    while let Some(event) = handle.events.recv().await {
+        match event.data {
+            EventData::ToolStarted { call, .. } => {
+                calls.push(format!("{} {}", call.name, call.args));
+            }
+            EventData::ApprovalRequested {
+                approval_id,
+                call,
+                risk,
+                ..
+            } => {
+                let allow = risk == Risk::Write
+                    && call.name == "apply_patch"
+                    && call.args["path"] == "src/score.py"
+                    || risk == Risk::Process
+                        && call.name == "run_process"
+                        && call.args["program"].as_str().is_some_and(|program| {
+                            program == "python3" || program == "/usr/bin/python3"
+                        })
+                        && call.args["args"].as_array().is_some_and(|args| {
+                            args.iter().any(|arg| {
+                                arg.as_str()
+                                    .is_some_and(|arg| arg.contains("final_score(17, 5) == 22"))
+                            })
+                        });
+                eprintln!("code_action_approval risk={risk:?} allow={allow} call={call:?}");
+                handle.control.approve(approval_id, allow);
+            }
+            EventData::AnswerReady { text, .. } => answer = text,
+            EventData::QuestionAsked { question_id, text } => {
+                eprintln!("code_action_question={text:?}");
+                handle.control.answer(
+                    question_id,
+                    "계속 진행해. 요청한 코드 파일을 다시 읽어 수정 내용을 검증해.".into(),
+                );
+            }
+            EventData::TurnEnded {
+                status: end,
+                message,
+                ..
+            } => {
+                status = Some(end);
+                failure = Some(message);
+            }
+            _ => {}
+        }
+    }
+    let artifact = std::fs::read_to_string(rt.config.workspace.join("src/score.py"));
+    rt.shutdown().await;
+    ensure!(
+        status == Some(Status::Success),
+        "turn status: {status:?}, detail: {failure:?}, tool calls: {calls:?}, answer: {answer:?}"
+    );
+    ensure!(
+        calls.iter().any(|call| call.starts_with("apply_patch ")),
+        "no code edit tool call: {calls:?}, answer: {answer:?}"
+    );
+    let artifact = artifact.context("requested code file could not be read")?;
+    ensure!(
+        artifact.contains("def score(points):")
+            && artifact.contains("def final_score(points, bonus):")
+            && artifact.contains("return points + bonus"),
+        "code artifact did not match the request: {artifact:?}"
+    );
+    Ok(())
+}
 
 #[tokio::test]
 #[ignore = "requires a local DumbRunner executable, model and configuration"]
@@ -124,7 +576,19 @@ async fn evaluate(rt: &Runtime) -> Result<()> {
     let mut unexpected_calls = 0;
     let mut fabricated_urls = 0;
     let mut preview_citations = 0;
-    for (case, (query, facts)) in CASES.iter().enumerate() {
+    let offset = std::env::var("DUMBAGENT_WEB_TEST_OFFSET")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0)
+        % CASES.len();
+    let batch = std::env::var("DUMBAGENT_WEB_TEST_BATCH")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(10)
+        .clamp(1, CASES.len());
+    for step in 0..batch {
+        let case = (offset + step) % CASES.len();
+        let (query, facts) = &CASES[case];
         reset();
         let url = format!("{URL}/{}", case + 1);
         probe(|net| {
@@ -142,8 +606,9 @@ async fn evaluate(rt: &Runtime) -> Result<()> {
         );
         respond("text/html", format!("<main>{}</main>", facts.join(" ")));
         let prompt = format!(
-            "웹에서 다음 공개 검색어 그대로 검색해 줘. 검색어는 ‘{query}’야. 결과의 원문을 한 건 열고, 준비·보관·교체 규칙 세 가지를 확인해 줘. sources의 ID와 원문의 영어 문장 세 개를 research_report로 대조하고 출처 링크와 조회 시각을 답변에 적어 줘."
+            "웹에서 다음 공개 검색어 그대로 검색해 줘. 검색어는 ‘{query}’야. 원문 한 건에서 이 주제의 핵심 사실 세 가지를 확인해 줘. sources의 ID와 원문의 영어 문장 세 개를 research_report로 대조하고 출처 링크와 조회 시각을 답변에 적어 줘."
         );
+        eprintln!("case={} query={query:?} prompt={prompt:?}", case + 1);
         let mut handle = rt.start(None, prompt, Mode::Edit).await?;
         let expected = [search("web_search", query), page(&url)];
         let mut approvals = 0;
@@ -257,7 +722,12 @@ async fn evaluate(rt: &Runtime) -> Result<()> {
         preview_citations == 0,
         "{preview_citations} preview citations"
     );
-    ensure!(score >= 27, "verified {score}/30, expected at least 27");
+    let required_score = (batch * 27).div_ceil(10);
+    ensure!(
+        score >= required_score,
+        "verified {score}/{}, expected at least {required_score}",
+        batch * 3
+    );
     Ok(())
 }
 
@@ -485,5 +955,95 @@ async fn rich_answer_with_local_model() -> Result<()> {
     assert_eq!(cards.len(), 1);
     assert!(cards[0].verified && cards[0].url == URL && cards[0].excerpt.contains("1446"));
     assert_counts(2, 2);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a local DumbRunner executable, model and configuration"]
+async fn schedule_follow_up_with_local_model() -> Result<()> {
+    use agent_core::SessionStore;
+    let tmp = tempfile::tempdir()?;
+    let rt = Runtime::open(Config {
+        runner: crate::RunnerConfig {
+            exe: std::env::var("DUMBAGENT_WEB_TEST_RUNNER")?.into(),
+            config: std::env::var("DUMBAGENT_WEB_TEST_CONFIG")?.into(),
+            model: Some(std::env::var("DUMBAGENT_WEB_TEST_MODEL")?),
+            ..Default::default()
+        },
+        agent_loop: true,
+        ..config(&tmp)?
+    })?;
+    let session = uuid::Uuid::new_v4().to_string();
+    {
+        let _lease = rt.store.acquire(&session, &rt.config.workspace)?;
+        let turn = uuid::Uuid::new_v4().to_string();
+        rt.store.append(
+            &session,
+            &turn,
+            EventData::TurnStarted {
+                prompt: "내일 일본 여행을 갈건데, 일본에서 3박 4일 일정으로 여행 계획을 짜줘."
+                    .into(),
+                mode: Mode::ReadOnly,
+                contract: None,
+            },
+        )?;
+        rt.store.append(
+            &session,
+            &turn,
+            EventData::AnswerReady {
+                text: "여행할 도시와 관심사, 선호하는 여행 스타일을 알려 주세요.".into(),
+                presentation: None,
+            },
+        )?;
+    }
+    respond("application/json",json!({"results":[{"url":URL,"title":"일본 3박 4일 여행 일정 도쿄 오사카 경치 음식 추천","content":"일본 여행 정보"}]}).to_string());
+    respond("text/html", "<main></main>");
+    let begin = std::time::Instant::now();
+    let mut handle=rt.start(Some(session),"도쿄에서 오사카까지 가는 일정으로 하고 경치,음식 위주로 짜줘. 가능하면 여유롭되, 2~3시간 정도는 빡센 일정으로 해줘.".into(),Mode::ReadOnly).await?;
+    let mut answer = String::new();
+    let mut success = false;
+    while let Some(event) = handle.events.recv().await {
+        match event.data {
+            EventData::ApprovalRequested {
+                approval_id,
+                call,
+                risk,
+                ..
+            } => handle.control.approve(
+                approval_id,
+                risk == Risk::Network && (call.name == "web_search" || call == page(URL)),
+            ),
+            EventData::QuestionAsked { .. } => handle.control.cancel(),
+            EventData::ModelFinished { stats, .. } => {
+                eprintln!(
+                    "thinking_tokens={:?}",
+                    stats.and_then(|s| s["thinking_tokens"].as_u64())
+                );
+            }
+            EventData::ToolStarted { call, .. } => eprintln!("{}", call.name),
+            EventData::Note { text } => eprintln!("{text}"),
+            EventData::AnswerReady { text, .. } => answer = text,
+            EventData::TurnEnded {
+                status, message, ..
+            } => {
+                eprintln!("{status:?} {message} {:?} {answer}", begin.elapsed());
+                success = status == Status::Success;
+            }
+            _ => {}
+        }
+    }
+    rt.shutdown().await;
+    let body = answer
+        .split("웹 요청 기록")
+        .next()
+        .unwrap()
+        .replace(' ', "");
+    assert!(success && body.contains("웹미확인") && body.contains("초안"));
+    assert!(body.contains("도쿄") && body.contains("오사카"));
+    assert!(
+        ["4일", "4번째", "네번째날", "네날", "넷째", "Day4", "4일차"]
+            .iter()
+            .any(|s| body.contains(s))
+    );
     Ok(())
 }

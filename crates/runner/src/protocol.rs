@@ -180,6 +180,7 @@ pub(crate) fn stats(raw: &Value) -> Option<Value> {
         }
     }
     for key in [
+        "thinking_tokens",
         "cpu_layers",
         "gpu_layers",
         "gpu_pool",
@@ -240,6 +241,18 @@ impl Runner {
             "model": self.info.id, "messages": messages, "temperature": 0,
             "max_tokens": request.max_tokens,
         });
+        // Older servers do not advertise this extension and reject unknown keys.
+        if let Some(model) = self.models.iter().find(|m| m.id == self.info.id)
+            && model.role == "text"
+            && model.thinking_tokens > 0
+        {
+            body["dr_thinking_tokens"] = json!(
+                model
+                    .thinking_tokens
+                    .min(4096)
+                    .min(request.thinking_limit.unwrap_or(4096))
+            );
+        }
         let stream = request
             .delta
             .as_ref()

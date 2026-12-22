@@ -112,7 +112,7 @@ pub(crate) fn repeat_allowed(task: &str) -> bool {
         .any(|p| flat.contains(p))
 }
 
-pub(crate) fn requires_evidence(task: &str) -> bool {
+pub(crate) fn explicit_evidence(task: &str) -> bool {
     let flat = normalize(task).replace(' ', "");
     [
         "출처",
@@ -122,22 +122,35 @@ pub(crate) fn requires_evidence(task: &str) -> bool {
         "최신",
         "현재",
         "실시간",
-        "오늘",
-        "내일",
-        "지금",
-        "어제",
         "검증",
+        "공식",
+        "확인된",
         "source",
         "citation",
         "current",
         "latest",
-        "today",
-        "tomorrow",
-        "yesterday",
         "realtime",
+        "real-time",
+        "verified",
     ]
     .iter()
     .any(|p| flat.contains(p))
+}
+
+pub(crate) fn requires_evidence(task: &str) -> bool {
+    let flat = normalize(task).replace(' ', "");
+    explicit_evidence(task)
+        || [
+            "오늘",
+            "내일",
+            "지금",
+            "어제",
+            "today",
+            "tomorrow",
+            "yesterday",
+        ]
+        .iter()
+        .any(|p| flat.contains(p))
 }
 
 pub(crate) fn count(items: &[Value], name: &str) -> usize {
@@ -188,6 +201,8 @@ pub(crate) struct State {
     pub insufficient: bool,
     pub retry: Option<ToolCall>,
     pub unverified: bool,
+    pub proposal: bool,
+    pub drafted: bool,
     pub exhausted: bool,
     pub stable: bool,
 }
@@ -198,6 +213,9 @@ impl State {
             enabled,
             ..Default::default()
         }
+    }
+    pub fn last_decision(&self) -> bool {
+        self.decisions + 1 >= MAX_DECISIONS
     }
     pub fn charge_decision(&mut self) -> Result<()> {
         if self.decisions >= MAX_DECISIONS {
@@ -322,7 +340,19 @@ impl State {
 pub(crate) struct Budget;
 impl std::fmt::Display for Budget {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("agent loop budget exhausted")
+        write!(f, "모델 판단 횟수 한도 도달 · {MAX_DECISIONS}회")
     }
 }
 impl std::error::Error for Budget {}
+
+#[test]
+fn reserve_last_decision_without_extending_limit() {
+    let mut state = State::default();
+    for _ in 1..MAX_DECISIONS {
+        assert!(!state.last_decision());
+        state.charge_decision().unwrap();
+    }
+    assert!(state.last_decision());
+    state.charge_decision().unwrap();
+    assert!(state.charge_decision().unwrap_err().is::<Budget>());
+}

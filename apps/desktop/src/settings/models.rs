@@ -17,6 +17,8 @@ struct Form {
     hash: Entity<Input>,
     backend: String,
     limit: Entity<Input>,
+    thinking: bool,
+    thinking_tokens: Entity<Input>,
     revision: Entity<Input>,
 }
 
@@ -46,6 +48,15 @@ impl Form {
             hash: input(value("sha256"), "비워 두면 저장 시 자동 계산"),
             backend: item["backend"].as_str().unwrap_or("auto").to_owned(),
             limit: input(item[key].as_u64().unwrap_or(default).to_string(), ""),
+            thinking: item["thinking_tokens"].as_u64() != Some(0),
+            thinking_tokens: input(
+                item["thinking_tokens"]
+                    .as_u64()
+                    .filter(|n| *n > 0)
+                    .unwrap_or(256)
+                    .to_string(),
+                "256",
+            ),
             revision: input(value("revision"), "선택 사항"),
             missing: item["path"]
                 .as_str()
@@ -104,6 +115,16 @@ impl Form {
             item["max_pixels"] = number(&self.limit, "최대 픽셀 수", 1024, 1048576, cx)?;
         } else if self.chat() {
             item["context"] = number(&self.limit, "문맥 길이", 128, 262144, cx)?;
+        }
+        if self.role == "text" {
+            let tokens = if self.thinking {
+                number(&self.thinking_tokens, "추론 토큰 상한", 1, 4096, cx)?
+            } else {
+                json!(0)
+            };
+            if item.get("thinking_tokens").is_some() || tokens != 256 {
+                item["thinking_tokens"] = tokens;
+            }
         }
         let revision = text(&self.revision, cx);
         if !revision.is_empty() || item.get("revision").is_some() {
@@ -422,6 +443,28 @@ impl Models {
                             }),
                     ),
                 )
+                .when(f.role == "text", |panel| {
+                    panel.child(
+                        row()
+                            .child(label("Qwen3.5 Thinking"))
+                            .children([(true, "ON"), (false, "OFF")].map(|(enabled, name)| {
+                                button(name, name)
+                                    .bg(rgb(if f.thinking == enabled { TINT } else { CONTROL }))
+                                    .when(f.thinking == enabled, |b| b.text_color(rgb(MINT)))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.edit_models(cx, |m, _| {
+                                            m.forms[m.selected].thinking = enabled
+                                        })
+                                    }))
+                            }))
+                            .when(f.thinking, |r| {
+                                r.child(
+                                    field("추론 토큰 상한", &f.thinking_tokens, None, cx)
+                                        .w(px(146.)),
+                                )
+                            }),
+                    )
+                })
                 .child(
                     button("model-more", "고급 옵션")
                         .child(icon(if self.advanced { DOWN } else { RIGHT }, 14., SUB))

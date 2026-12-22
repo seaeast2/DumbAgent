@@ -394,9 +394,13 @@ impl TaskContract {
                     "교체해",
                     "replace",
                     "rewrite",
+                    "생성해",
+                    "만들어",
+                    "작성해",
                     "fix ",
                     "change ",
                     "apply_patch",
+                    "create ",
                     "edit ",
                     "modify ",
                     "update only ",
@@ -551,6 +555,21 @@ impl TaskContract {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn creating_a_file_is_edit_work_even_without_the_word_edit() {
+        for text in [
+            "notes/field-note.md 파일을 만들어 줘",
+            "Create notes/field-note.md with two lines",
+            "보고서를 작성해 notes/report.md에 저장해",
+        ] {
+            let plan = TaskContract::new("a", text, Mode::Edit, None);
+            assert!(plan.edit, "{text}");
+            assert!(!plan.no_write, "{text}");
+        }
+        let plan = TaskContract::new("a", "notes/field-note.md를 읽어 줘", Mode::Edit, None);
+        assert!(!plan.edit);
+    }
+
     #[test]
     fn only_supported_direct_file_selectors_can_be_checked_independently() {
         for name in [

@@ -182,9 +182,8 @@ impl Agent {
                 Err(_) if turn.cancel.is_cancelled() || turn.out.is_closed() => {
                     (Status::Cancelled, "사용자 중단".to_string())
                 }
-                Err(err) if err.is::<agent_loop::Budget>() || turn.remaining().is_zero() => {
-                    (Status::Limit, "실행 시간 또는 작업 예산 소진".into())
-                }
+                Err(_) if turn.remaining().is_zero() => (Status::Limit, turn.time_limit()),
+                Err(err) if err.is::<agent_loop::Budget>() => (Status::Limit, err.to_string()),
                 Err(err) => (Status::Failed, format!("{err:#}")),
             };
             if interrupted
@@ -199,9 +198,26 @@ impl Agent {
                     .any(|o| o["name"] == "web_search" && o["ok"] == true)
             {
                 turn.recovery.unverified = true;
+                let observations = &turn.context.observations;
+                let reason = if status == Status::Limit {
+                    "처리 한도에 도달했습니다."
+                } else if observations.last().is_some_and(|o| {
+                    o["name"] == "research_report"
+                        && o["ok"] == true
+                        && o["status"] != "no_evidence"
+                }) {
+                    "원문을 조회했지만 최종 답변 생성에 실패했습니다."
+                } else if observations
+                    .iter()
+                    .any(|o| o["name"] == "fetch_url" && o["ok"] == true)
+                {
+                    "조회한 원문에서 답변 근거를 확인하지 못했습니다."
+                } else {
+                    "원문 조회를 완료하지 못했습니다."
+                };
                 let _ = turn.emit(EventData::AnswerReady {
                     text: format!(
-                        "웹 미확인 · 원문 검증을 완료하지 못했습니다. 검색 후보를 확인해 주세요.{}",
+                        "웹 미확인 · {reason} 검색 후보를 확인해 주세요.{}",
                         agent_loop::search_receipt(&turn.context.observations)
                     ),
                     presentation: None,
@@ -348,6 +364,20 @@ impl Turn {
         );
         Ok(())
     }
+    fn can_draft(&self) -> bool {
+        self.recovery.automatic
+            && self.preliminary.is_some()
+            && self.context.mode == Mode::ReadOnly
+            && !self.private_context
+            && self.recovery.proposal
+            && prompt::allows_proposal(&self.context)
+    }
+    fn time_limit(&self) -> String {
+        format!(
+            "실행 시간 한도 도달 · {}초 (승인 대기 제외)",
+            self.limits.timeout.as_secs()
+        )
+    }
     fn remaining(&self) -> Duration {
         self.limits
             .timeout
@@ -361,6 +391,8 @@ impl Turn {
         self.recovery.retry = None;
         self.recovery.automatic = false;
         self.recovery.unverified = false;
+        self.recovery.proposal = false;
+        self.recovery.drafted = false;
         self.contract.update(&text, self.context.mode);
         self.context.next.clear();
         self.context.correction.clear();
@@ -423,6 +455,7 @@ impl Turn {
         let info = self.model.info();
         let focus = crate::source::Focus::from(&self.context);
         let mut compact = false;
+        let mut retry_comparison = false;
         let mut retry_web_as_json: Option<prompt::WebEvidenceStep> = None;
         let mut pending_search = None;
         let search_forbidden = agent_loop::search_forbidden(&self.context.task);
@@ -531,9 +564,10 @@ impl Turn {
             };
             let missing_quotes = web_evidence == Some(prompt::WebEvidenceStep::Answer)
                 && self.context.observations.last().is_some_and(|item| {
-                    item["result"]
-                        .as_str()
-                        .is_some_and(|report| !prompt::has_verified_web_quotes(report))
+                    item["status"] == "no_evidence"
+                        || item["result"]
+                            .as_str()
+                            .is_some_and(|report| !prompt::has_verified_web_quotes(report))
                 });
             let failed_page = self.preliminary.is_some()
                 && self
@@ -580,7 +614,25 @@ impl Turn {
                 }
                 .or(alternative)
             };
-            let recover = needs_more && candidates.is_none();
+            // Reserve the last inference for the answer. Keep the complete observations
+            // in memory for verification while giving the model a bounded summary.
+            let nearing_limit = auto
+                && (self.remaining() <= (self.limits.timeout / 3).min(Duration::from_secs(90))
+                    || self.recovery.last_decision()
+                    || self.limits.max_tokens.saturating_sub(self.spent)
+                        <= (self.limits.max_tokens / 4).min(2048)
+                    || self.context.observations.len() >= self.limits.max_tools);
+            let draft = self.can_draft()
+                && latest.is_some()
+                && (nearing_limit
+                    || self.recovery.insufficient
+                    || web_evidence == Some(prompt::WebEvidenceStep::Answer)
+                    || (needs_more && candidates.is_none()));
+            if nearing_limit && !draft && needs_more {
+                return Ok(self.recovery.unverified_answer());
+            }
+            let candidates = if draft { None } else { candidates };
+            let recover = !draft && needs_more && candidates.is_none();
             let can_search = recover
                 && !self.recovery.exhausted
                 && !final_only
@@ -589,10 +641,10 @@ impl Turn {
                     < agent_loop::MAX_SEARCHES
                 && agent_loop::count(&self.context.observations, "fetch_url")
                     < agent_loop::MAX_PAGES;
-            let web_evidence = if recover { None } else { web_evidence };
+            let web_evidence = if recover || draft { None } else { web_evidence };
             // For a fact check, keep URLs out of generation. Only propose a URL
             // returned by this search. The normal network approval still applies.
-            if self.preliminary.is_some() && !final_only {
+            if !draft && self.preliminary.is_some() && !final_only {
                 if let Some(candidate) = candidates.as_ref().and_then(|rows| rows.first()) {
                     self.recovery.insufficient = false;
                     return Ok(Action::Tool {
@@ -601,7 +653,8 @@ impl Turn {
                     });
                 }
                 if web_evidence == Some(prompt::WebEvidenceStep::Report)
-                    && let Some(report) = prompt::indexed_passage(&self.context.observations)
+                    && let Some(report) =
+                        prompt::indexed_passage(&self.context.task, &self.context.observations)
                 {
                     return Ok(report);
                 }
@@ -677,7 +730,14 @@ impl Turn {
                     .context
                     .saturating_sub(prompt::estimate(&mandatory));
             }
-            let mut request = if recover {
+            let mut request = if draft {
+                if !compact {
+                    self.emit(EventData::Note {
+                        text: "요청 조건과 확인한 인용문을 요약해 초안을 작성합니다.".into(),
+                    })?;
+                }
+                prompt::proposal_draft(&self.context, compact)
+            } else if recover {
                 self.recovery
                     .request(&self.context.task, &self.context.observations, can_search)
             } else if !commands.is_empty() {
@@ -790,6 +850,10 @@ impl Turn {
                 && let Some(preliminary) = &self.preliminary
             {
                 prompt::compare_preliminary(&mut request, preliminary)?;
+                request.max_tokens = 1024.min(info.context / 3);
+                if retry_comparison {
+                    request.system.push_str(r#" 이전 출력은 불완전했다. 설명과 코드 블록 없이 {"verdict":"미확인","answer":"한 문장"} 형태로 판정과 답만 쓰고 즉시 종료한다."#);
+                }
                 if auto {
                     request.system.push_str(" 질문에 잘못된 전제가 있으면 먼저 바로잡아라. 원문이 질문과 무관하거나 핵심 증거가 부족하면 미확인으로 판정한다. 원문끼리 충돌하면 차이를 설명하고 단정하지 않는다.");
                 }
@@ -809,14 +873,28 @@ impl Turn {
             if classify {
                 request = prompt::knowledge_request(&self.context.task, self.recovery.enabled);
             } else if pending_search.is_some() {
+                let classify_output = self.recovery.enabled && self.context.mode == Mode::ReadOnly;
+                let system = if classify_output {
+                    format!(
+                        r#"사용자 요청의 목적을 분류하고 JSON 하나만 출력한다. {}
+사실을 물어보면 {{"proposal":false,"answer":"잠정 답 한 문장 또는 미확인"}}
+조건에 맞게 새로운 계획, 일정, 기획안, 글을 구성해 달라는 요청이면 {{"proposal":true,"answer":"초안 작성"}}. 실제 장소가 포함되어도 계획 작성이면 true다."#,
+                        prompt::PROPOSAL_RULE
+                    )
+                } else {
+                    "웹 검색 전 질문에 대한 잠정 답을 한 문장으로 적는다. 모르면 미확인이라고 쓴다. 링크나 도구 호출은 쓰지 않는다.".into()
+                };
                 request = ModelRequest {
-                    system: "웹 검색 전 질문에 대한 잠정 답을 한 문장으로 적는다. 모르면 미확인이라고 쓴다. 링크나 도구 호출은 쓰지 않는다.".into(),
+                    system,
                     user: self.context.task.clone(),
                     max_tokens: 128,
+                    json: classify_output,
                     ..Default::default()
                 };
             }
-            if !recover {
+            // The pre-search classifier only selects the response type. Keep
+            // execution history for the actual answer, outside this small schema.
+            if !recover && pending_search.is_none() {
                 request.system.push_str(&mandatory);
             }
             if self.recovery.enabled
@@ -835,7 +913,16 @@ impl Turn {
                 "인증값 또는 원본 미디어가 포함된 입력을 차단했습니다. 내용을 가린 후 다시 요청하세요."
             );
             let size = prompt::estimate(&request.system) + prompt::estimate(&request.user);
-            if repair.is_some() && !compact && size + request.max_tokens > info.context {
+            if (web_answer || web_evidence == Some(prompt::WebEvidenceStep::Report))
+                && self.preliminary.is_some()
+            {
+                request.max_tokens = request
+                    .max_tokens
+                    .max(1024.min(info.context / 3))
+                    .min(info.context.saturating_sub(size));
+                ensure!(request.max_tokens > 0, "원문 대조에 필요한 문맥 부족");
+            }
+            if (repair.is_some() || draft) && !compact && size + request.max_tokens > info.context {
                 compact = true;
                 continue;
             }
@@ -850,6 +937,11 @@ impl Turn {
             let remaining = self.limits.max_tokens.saturating_sub(self.spent);
             ensure!(remaining > size, "다음 추론에 필요한 입력 토큰 예산 부족");
             request.max_tokens = request.max_tokens.min(remaining - size);
+            request.thinking_limit = Some(if web_answer && self.preliminary.is_some() {
+                0
+            } else {
+                remaining - size - request.max_tokens
+            });
             if self.recovery.enabled
                 && !self.contract.edit
                 && !self.contract.verify
@@ -884,7 +976,12 @@ impl Turn {
                     continue;
                 }
                 Err(err) if format!("{err:#}").contains("invalid_json_output") => {
-                    self.correct("invalid_json_output")?;
+                    if web_answer && self.preliminary.is_some() {
+                        self.correct("원문 대조 JSON 형식 오류")?;
+                        retry_comparison = true;
+                    } else {
+                        self.correct("invalid_json_output")?;
+                    }
                     retry_web_as_json = web_evidence.filter(|_| !select_source && !web_answer);
                     continue;
                 }
@@ -909,7 +1006,15 @@ impl Turn {
             self.spent = self
                 .spent
                 .saturating_add(reply.prompt_tokens)
-                .saturating_add(reply.completion_tokens);
+                .saturating_add(reply.completion_tokens)
+                .saturating_add(
+                    reply
+                        .stats
+                        .as_ref()
+                        .and_then(|stats| stats["thinking_tokens"].as_u64())
+                        .unwrap_or(0)
+                        .min(4096) as usize,
+                );
             self.context.calibrate(estimate, reply.prompt_tokens);
             self.emit(EventData::ModelFinished {
                 stats: reply.stats.clone(),
@@ -919,6 +1024,17 @@ impl Turn {
                 elapsed_ms: start.elapsed().as_millis() as u64,
                 finish_reason: reply.finish_reason.clone(),
             })?;
+            if draft {
+                let Action::Final { text } =
+                    prompt::parse_web_answer(&reply, &self.context.observations)?
+                else {
+                    unreachable!()
+                };
+                self.recovery.drafted = true;
+                return Ok(Action::Final {
+                    text: format!("초안 · 최신 정보는 별도 확인이 필요합니다.\n\n{text}"),
+                });
+            }
             if recover {
                 match self
                     .recovery
@@ -946,7 +1062,8 @@ impl Turn {
                 if let Some((draft, search, stable)) = plan {
                     self.recovery.stable =
                         stable && !agent_loop::requires_evidence(&self.context.task);
-                    self.preliminary = Some(draft);
+                    self.recovery.proposal = draft.proposal;
+                    self.preliminary = Some(draft.answer);
                     self.begin_fact_check();
                     self.emit(EventData::Note {
                         text: "잠정 답을 준비했습니다. 공개 검색어를 검토해 주세요.".into(),
@@ -967,7 +1084,16 @@ impl Turn {
                         && !reply.text.trim().is_empty()
                         && !crate::sensitive(&reply.text)
                     {
-                        prompt::clipped(reply.text.trim(), 512)
+                        if self.recovery.enabled
+                            && self.context.mode == Mode::ReadOnly
+                            && let Ok(pre) =
+                                serde_json::from_str::<prompt::Preliminary>(&reply.text)
+                        {
+                            self.recovery.proposal = pre.proposal;
+                            prompt::clipped(&pre.answer, 512)
+                        } else {
+                            prompt::clipped(reply.text.trim(), 512)
+                        }
                     } else {
                         "미확인".into()
                     },
@@ -1043,6 +1169,27 @@ impl Turn {
                         ),
                     })?;
                 }
+                Err(err)
+                    if web_answer
+                        && self.preliminary.is_some()
+                        && self.corrections == 0
+                        && (reply.finish_reason == "length" || err.is::<serde_json::Error>()) =>
+                {
+                    self.correct(if reply.finish_reason == "length" {
+                        "원문 대조 응답이 잘렸습니다"
+                    } else {
+                        "원문 대조 JSON 형식 오류"
+                    })?;
+                    retry_comparison = true;
+                }
+                Err(_err)
+                    if self.context.mode == Mode::Chat
+                        && self.corrections == 0
+                        && reply.finish_reason == "length" =>
+                {
+                    self.correct("답변이 출력 한도에서 잘렸습니다. 핵심 답을 짧게, 유효한 JSON 객체 하나로 작성하세요.")?;
+                    compact = true;
+                }
                 Err(err) if self.context.mode != Mode::Chat && !web_answer => {
                     self.correct(&err.to_string())?;
                     // Keep the independent assertions on a repair retry.
@@ -1067,7 +1214,8 @@ impl Turn {
             && !self.context.task.contains("://")
         {
             self.recovery.automatic = true;
-            self.limits.timeout = self.limits.timeout.min(Duration::from_secs(120));
+            // Leave time for synthesis on slower local runners. Never exceed the configured deadline.
+            self.limits.timeout = self.limits.timeout.min(Duration::from_secs(300));
         }
     }
 
@@ -1130,11 +1278,23 @@ impl Turn {
         loop {
             self.guard()?;
             rounds += 1;
-            if self.remaining().is_zero()
-                || self.spent >= self.limits.max_tokens
-                || rounds > self.limits.max_tools * 2 + 6
-            {
-                return Ok((Status::Limit, "실행 시간 또는 작업 예산 소진".into()));
+            if self.remaining().is_zero() {
+                return Ok((Status::Limit, self.time_limit()));
+            }
+            if self.spent >= self.limits.max_tokens {
+                return Ok((
+                    Status::Limit,
+                    format!(
+                        "누적 토큰 한도 도달 · {} / {}",
+                        self.spent, self.limits.max_tokens
+                    ),
+                ));
+            }
+            if rounds > self.limits.max_tools * 2 + 6 {
+                return Ok((
+                    Status::Limit,
+                    format!("작업 반복 한도 도달 · {}회", rounds - 1),
+                ));
             }
             if self.pending()? {
                 after_tool = None;
@@ -1331,7 +1491,11 @@ impl Turn {
                         && crate::verification::verified_web_citations(&self.context.observations)
                             .is_empty()
                     {
-                        bail!("웹 원문 미확인 · 검증된 근거를 확보하지 못했습니다.");
+                        if !self.recovery.drafted {
+                            bail!("웹 원문 미확인 · 검증된 근거를 확보하지 못했습니다.");
+                        }
+                        self.recovery.unverified = true;
+                        text = format!("웹 미확인 · 모델 제안\n{text}");
                     } else if self.preliminary.is_some()
                         || prompt::is_web_question(&self.context.task)
                     {
@@ -1345,11 +1509,15 @@ impl Turn {
                         text,
                         presentation: None,
                     })?;
-                    return Ok(if complete {
-                        (Status::Success, "완료".into())
-                    } else {
-                        (Status::Failed, "필수 확인 미완료".into())
-                    });
+                    return Ok(
+                        if complete && self.recovery.drafted && self.recovery.unverified {
+                            (Status::Success, "초안 작성 · 최신 정보 미확인".into())
+                        } else if complete {
+                            (Status::Success, "완료".into())
+                        } else {
+                            (Status::Failed, "필수 확인 미완료".into())
+                        },
+                    );
                 }
                 Action::Ask { text } => {
                     let key = id();
@@ -1363,7 +1531,14 @@ impl Turn {
                 Action::Tool { name, args } => ToolCall { name, args },
             };
             if final_only || calls >= self.limits.max_tools {
-                return Ok((Status::Limit, "같은 호출 반복 또는 도구 예산 소진".into()));
+                return Ok((
+                    Status::Limit,
+                    if final_only {
+                        "최종 답변 대신 도구 호출이 반복됐습니다.".into()
+                    } else {
+                        format!("도구 호출 한도 도달 · {calls}회")
+                    },
+                ));
             }
             let Some(risk) = self
                 .specs
@@ -1574,7 +1749,7 @@ impl Turn {
                 continue;
             }
             if self.remaining().is_zero() {
-                return Ok((Status::Limit, "시간 예산 소진".into()));
+                return Ok((Status::Limit, self.time_limit()));
             }
             calls += 1;
             // Reserve the entire child envelope before launching the first child.
@@ -1690,7 +1865,16 @@ impl Turn {
                     failure,
                     Some(ToolFailure::Unsupported | ToolFailure::Undefined)
                 );
-            if !optional_calculation {
+            // Optional web failures stay in the event log and observations. Requiring
+            // them as task outcomes would reject a labeled draft and regenerate it.
+            let optional_lookup = !result.success
+                && direct.is_none()
+                && self.can_draft()
+                && matches!(
+                    call.name.as_str(),
+                    "web_search" | "fetch_url" | "sources" | "research_report"
+                );
+            if !optional_calculation && !optional_lookup {
                 self.evidence.record(&call, &result, &state);
             }
             if let Some(text) = self.evidence.advice.clone() {
@@ -1788,7 +1972,14 @@ impl Turn {
                 })?;
                 after_tool = Some(name);
             }
-            let status = agent_loop::classify(&call.name, &result, failure);
+            let mut status = agent_loop::classify(&call.name, &result, failure);
+            if self.preliminary.is_some()
+                && call.name == "research_report"
+                && result.success
+                && prompt::chart_week_mismatch(&self.context.task, &result.output)
+            {
+                status = "no_evidence".into();
+            }
             self.context.next = if self.recovery.enabled && !self.contract.reproduce {
                 agent_loop::next(&status)
             }else if result.success && self.contract.reproduce && self.evidence.version==0 && call.name=="read_file"
@@ -1825,7 +2016,7 @@ impl Turn {
             let mut args = call.args;
             crate::privacy::scrub_value(&mut args);
             let mut observation = json!({"name":call.name,"args":args,"ok":result.success,"result":crate::redact(&result.output),"exit_code":result.exit_code,"private":private});
-            if self.recovery.enabled {
+            if self.recovery.enabled || status == "no_evidence" {
                 observation["status"] = json!(status);
                 if !result.success
                     && matches!(

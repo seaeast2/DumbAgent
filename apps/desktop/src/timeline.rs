@@ -26,14 +26,23 @@ fn event_title(data: &EventData, recheck: bool) -> (String, u32) {
             prompt_tokens,
             completion_tokens,
             elapsed_ms,
+            stats,
             ..
-        } => (
-            format!(
-                "입력 {prompt_tokens}  ·  출력 {completion_tokens} 토큰  ·  {:.1}초",
-                *elapsed_ms as f64 / 1000.0
-            ),
-            MUTED,
-        ),
+        } => {
+            let thinking = stats
+                .as_ref()
+                .and_then(|s| s["thinking_tokens"].as_u64())
+                .filter(|n| *n > 0)
+                .map(|n| format!("추론 {n}  ·  "))
+                .unwrap_or_default();
+            (
+                format!(
+                    "입력 {prompt_tokens}  ·  {thinking}출력 {completion_tokens} 토큰  ·  {:.1}초",
+                    *elapsed_ms as f64 / 1000.0
+                ),
+                MUTED,
+            )
+        }
         ApprovalRequested { call, .. } => (format!("승인 요청  ·  {}", call.name), GOLD),
         ApprovalResolved { allow, .. } => {
             if *allow {
@@ -177,7 +186,15 @@ fn activity_summary(turn: &[Event], live: bool) -> (String, u32) {
         }
     }
     if live {
-        state = ("작업 중".into(), MINT);
+        let label = if turn
+            .last()
+            .is_some_and(|e| matches!(e.data, EventData::ModelStarted { .. }))
+        {
+            "생각 중…"
+        } else {
+            "작업 중"
+        };
+        state = (label.into(), MINT);
     }
     for (name, count) in [
         ("웹 검색", searches),
@@ -278,7 +295,8 @@ fn detail(event: &Event, recheck: bool) -> String {
                     .map_or_else(|| "미측정".to_owned(), |v| v.to_string())
             };
             format!(
-                "입력 {prompt_tokens} · 출력 {completion_tokens} 토큰\n완료 사유 {finish_reason}\n클라이언트 {elapsed_ms} ms · 대기 {queue_ms} ms\n\n서버 대기(ms) {}\n모델 로드(ms) {}\n첫 토큰(ms) {}\n토큰/초 {}\nCPU 레이어 {}\nGPU 레이어 {}\n재사용 토큰 {}",
+                "입력 {prompt_tokens} · 출력 {completion_tokens} 토큰\nThinking 토큰 {}\n완료 사유 {finish_reason}\n클라이언트 {elapsed_ms} ms · 대기 {queue_ms} ms\n\n서버 대기(ms) {}\n모델 로드(ms) {}\n첫 토큰(ms) {}\n토큰/초 {}\nCPU 레이어 {}\nGPU 레이어 {}\n재사용 토큰 {}",
+                metric("thinking_tokens"),
                 metric("queue_ms"),
                 metric("text_load_ms"),
                 metric("ttft_ms"),
@@ -874,6 +892,7 @@ impl Desktop {
                 if let EventData::ModelFinished {
                     prompt_tokens,
                     completion_tokens,
+                    stats,
                     ..
                 } = &event.data
                     && model_name == Some(&model.id)
@@ -885,6 +904,12 @@ impl Desktop {
                             .context
                             .saturating_sub(*prompt_tokens)
                             .saturating_sub(*completion_tokens)
+                            .saturating_sub(
+                                stats
+                                    .as_ref()
+                                    .and_then(|s| s["thinking_tokens"].as_u64())
+                                    .unwrap_or(0) as usize
+                            )
                     )));
                 }
                 content = content.child(detail(event, self.needs_recheck(event)));

@@ -41,6 +41,8 @@ pub struct ModelRequest {
     pub user: String,
     pub json: bool,
     pub max_tokens: usize,
+    /// Additional generation budget after reserving the visible response.
+    pub thinking_limit: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default)]

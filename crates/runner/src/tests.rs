@@ -350,3 +350,36 @@ fn explicit_runner_paths_and_attach_mode_override_package_defaults() {
     assert_eq!(selected.config, PathBuf::from("/custom/settings.json"));
     assert_eq!(selected.endpoint.as_deref(), Some("http://127.0.0.1:1234"));
 }
+
+#[tokio::test]
+async fn thinking_is_negotiated_and_bounded_before_each_request() {
+    let mock = Mock::new().await;
+    let mut runner = mock.connect().await;
+    for (configured, remaining, expected) in [
+        (256, None, Some(256)),
+        (256, Some(7), Some(7)),
+        (0, None, None),
+    ] {
+        runner
+            .models
+            .iter_mut()
+            .find(|m| m.id == "local")
+            .unwrap()
+            .thinking_tokens = configured;
+        let mut req = request();
+        req.thinking_limit = remaining;
+        let mut answer = completion(r#"{"ok":true}"#, "stop");
+        answer["dr_metrics"] =
+            json!({"thinking_tokens":expected.unwrap_or(0),"reasoning_content":"private"});
+        let (reply, bytes) = tokio::join!(
+            runner.generate(req, CancellationToken::new()),
+            mock.reply(CHAT, 200, answer)
+        );
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["dr_thinking_tokens"].as_u64(), expected);
+        assert_eq!(
+            reply.unwrap().stats.unwrap(),
+            json!({"thinking_tokens":expected.unwrap_or(0)})
+        );
+    }
+}

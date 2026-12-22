@@ -21,6 +21,15 @@ impl ModelProvider for Replies {
             .unwrap()
             .pop_front()
             .context("unexpected inference")?;
+        if req.tools.iter().any(|tool| tool.name == "research_report")
+            && req.user.contains("\"originals\"")
+        {
+            assert!(
+                req.max_tokens >= 1024,
+                "research_report budget {}",
+                req.max_tokens
+            );
+        }
         if req.user.contains("\"tried\"") {
             assert!(req.tools.is_empty() && req.session_id.is_none());
             assert!(!req.user.contains("SECRET") && !req.system.contains("SECRET"));
@@ -34,9 +43,19 @@ impl ModelProvider for Replies {
                 .unwrap();
             assert_eq!(obs.last().unwrap()["status"], status);
         }
+        let truncated = output == "truncated";
+        if truncated {
+            assert!(req.max_tokens > 512 && req.json && req.tools.is_empty());
+            assert!(req.user.contains("3월 5일 Billie Jean 마이클 잭슨"));
+            assert!(req.user.contains("1983년 3월 1일~7일"));
+            assert!(!req.user.contains("3월 19일"));
+        }
         Ok(ModelReply {
-            text: output.to_string(),
-            finish_reason: "stop".into(),
+            text: output
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| output.to_string()),
+            finish_reason: if truncated { "length" } else { "stop" }.into(),
             prompt_tokens: 50,
             completion_tokens: 12,
             ..Default::default()
@@ -563,5 +582,128 @@ async fn invalid_quote_arguments_keep_ranked_korean_search_cards() -> Result<()>
     assert_eq!(r.cards[0].url, URL);
     assert!(!r.cards[0].verified);
     assert_counts(2, 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_page_still_allows_a_labeled_schedule() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let rt = Runtime::open(config(&dir)?)?;
+    respond(
+        "application/json",
+        json!({"results":[{"url":URL,"title":"여행 경치","content":"여행 정보"}]}).to_string(),
+    );
+    respond("text/html", "<main></main>");
+    let result = simulate_mode(
+        &rt,
+        "경치 위주로 여행 일정을 짜줘",
+        vec![
+            json!({"knowledge":true,"query":"여행 경치","answer":"미확인","proposal":true}),
+            json!("첫날은 산책을 추천합니다."),
+        ],
+        true,
+        2,
+        Mode::ReadOnly,
+    )
+    .await?;
+    assert_eq!(result.calls, ["web_search", "fetch_url"]);
+    assert_eq!(result.status, Some(Status::Success), "{result:?}");
+    assert!(result.answer.contains("웹 미확인") && result.answer.contains("첫날"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn explicit_evidence_overrides_proposal_classification() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let rt = Runtime::open(config(&dir)?)?;
+    empty();
+    let result = simulate_mode(
+        &rt,
+        "공식 출처가 있는 자료만 사용해서 행사 계획을 작성해줘",
+        vec![
+            json!({"knowledge":true,"query":"행사 계획","answer":"미확인","proposal":true}),
+            json!({"check":"empty","stop":true}),
+        ],
+        true,
+        1,
+        Mode::ReadOnly,
+    )
+    .await?;
+    assert_eq!(result.status, Some(Status::Failed), "{result:?}");
+    assert!(result.answer.contains("웹 미확인"));
+    assert!(!result.answer.contains("모델 제안"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn weekly_chart_retries_only_the_comparison() -> Result<()> {
+    for (first, success) in [
+        ("truncated", true),
+        ("bad JSON", true),
+        ("truncated", false),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let rt = Runtime::open(config(&dir)?)?;
+        let intro = "다음은 빌보드 핫 100 차트 1983년 1위 목록이다.";
+        respond(
+            "application/json",
+            json!({"results":[{"url":URL,"content":intro,"title":"1983년 빌보드"}]}).to_string(),
+        );
+        respond(
+            "text/html",
+            format!(
+                "<main>{intro}<table><tr><td>3월 5일</td><td>Billie Jean</td><td>마이클 잭슨</td></tr><tr><td>3월 19일</td><td>다른 정보</td></tr></table></main>"
+            ),
+        );
+        let retry = if success {
+            json!({"verdict":"수정","answer":"마이클 잭슨의 Billie Jean입니다."})
+        } else {
+            json!("bad JSON")
+        };
+        let r=simulate_mode(&rt,"1983년 3월 1주차 빌보드 1위곡을 알려줘.",vec![
+            json!({"knowledge":true,"answer":"SECRET draft","query":"1983년 3월 빌보드","stable":true}),
+            json!(first),retry],true,2,Mode::ReadOnly).await?;
+        assert_eq!(
+            r.calls,
+            ["web_search", "fetch_url", "sources", "research_report"],
+            "{r:?}"
+        );
+        if success {
+            assert_eq!(r.status, Some(Status::Success), "{r:?}");
+            assert!(r.answer.contains("Billie Jean") && r.answer.contains(URL));
+        } else {
+            assert_eq!(r.status, Some(Status::Failed), "{r:?}");
+            assert!(r.answer.contains("최종 답변 생성에 실패"), "{r:?}");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn another_chart_week_cannot_be_used_for_comparison() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let rt = Runtime::open(config(&dir)?)?;
+    original("오늘은 1983년 3월19일 자 빌보드 차트의 순위 변화를 살펴봅니다.");
+    let r = simulate_mode(
+        &rt,
+        "1983년 3월 1주차 빌보드 1위곡을 알려줘.",
+        vec![
+            json!({"knowledge":true,"answer":"SECRET draft","query":"1983년 3월 빌보드","stable":true}),
+            json!({"stop":true}),
+        ],
+        true,
+        2,
+        Mode::ReadOnly,
+    ).await?;
+    assert_eq!(
+        r.calls,
+        ["web_search", "fetch_url", "sources", "research_report"],
+        "{r:?}"
+    );
+    assert!(
+        r.answer.contains("웹 미확인") && !r.answer.contains("웹 원문 대조"),
+        "{r:?}"
+    );
+    assert!(r.cards.iter().all(|card| !card.verified));
     Ok(())
 }
