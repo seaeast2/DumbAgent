@@ -368,6 +368,10 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "대사 없는 장면" => candidates.extend(["말이 없는 장면", "대사 없이"]),
         "연출부" => candidates.extend(["조연출"]),
         "시대극 고증" => candidates.extend(["역사적 정확성", "해당 시대의 자료를 참고"]),
+        // Accept concise explanations that preserve the key idea but change
+        // the grammatical order of these drama terms.
+        "배우 캐스팅" => candidates.extend(["배우를 캐스팅할 때", "캐스팅에서 배우"]),
+        "화면비 변경" => candidates.extend(["화면 비율을 다르게 사용", "화면 비율을 달리 사용"]),
         "HTTP 상태 코드" => candidates.extend(["2xx", "200 OK"]),
         "공공 교통" => candidates.extend(["대중교통"]),
         "입법 발의" => candidates.extend(["의원 발의"]),
@@ -762,6 +766,18 @@ fn media_and_drama_keys_accept_direct_wording_variants() {
         assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
     }
     assert!(!contains_answer_key("영화 음악은 장면에 중요합니다.", "이즈 인 이즈 아웃"));
+}
+
+#[test]
+fn drama_keys_accept_logged_paraphrases_for_casting_and_aspect_ratio() {
+    assert!(contains_answer_key(
+        "배우를 캐스팅할 때 연기력과 배역의 조건을 함께 고려하는 것이 일반적입니다.",
+        "배우 캐스팅",
+    ));
+    assert!(contains_answer_key(
+        "회상 장면을 구분하기 위해 화면 비율을 다르게 사용하는 것은 가능합니다.",
+        "화면비 변경",
+    ));
 }
 
 #[test]
