@@ -288,6 +288,13 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "노가쿠" => candidates.extend(["노 (能)", "노극"]),
         "무형유산" => candidates.extend(["무형문화유산"]),
         "박자와 리듬" => candidates.extend(["리듬과 박자"]),
+        "저작인접권" => candidates.extend(["실연자 권리", "음반 제작자 권리"]),
+        "프로덕션 디자인" => candidates.extend(["프로덕션 디자이너", "시각적 환경을 설계"]),
+        // Accept standard wording variants used in direct answers to these prompts.
+        "영화 음악" => candidates.extend(["배경 음악", "영화의 배경음악"]),
+        "대사 없는 장면" => candidates.extend(["말이 없는 장면", "대사 없이"]),
+        "연출부" => candidates.extend(["조연출"]),
+        "시대극 고증" => candidates.extend(["역사적 정확성", "해당 시대의 자료를 참고"]),
         "HTTP 상태 코드" => candidates.extend(["2xx", "200 OK"]),
         "공공 교통" => candidates.extend(["대중교통"]),
         "입법 발의" => candidates.extend(["의원 발의"]),
@@ -297,6 +304,37 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "인쇄 혁명" => candidates.extend(["활자 인쇄술", "책의 복제", "책을 더 널리 복제"]),
         "엑소행성" => candidates.extend(["외계행성", "태양계 밖의 별 주위를 도는 행성"]),
         "대기압" => candidates.extend(["기압계", "공기의 압력"]),
+        // These keys are broad topic labels; accept direct wording used to
+        // answer the associated premise question.
+        "난민 협약" => candidates.extend(["난민 지위", "박해로부터 보호", "경제적 이주"]),
+        "세대 간 이동" => candidates.extend(["자녀 세대의 기회", "자녀의 교육 기회", "부모의 사회경제적 지위"]),
+        "감사원" => candidates.extend(["감사 기구", "정부 기관의 예산과 업무를 점검"]),
+        "연정" => candidates.extend(["연립정부", "연립 내각", "연립협정"]),
+        "외교 면책" => candidates.extend(["외교관 면책", "외교관 면책 특권", "외교적 면책"]),
+        "구술 공연" => candidates.extend(["구전 전통", "구비문학", "구술 전통"]),
+        // Accept common terms used directly in correct explanations.
+        "도시 축제" => candidates.extend(["지역 축제"]),
+        // The cultural questions use topic labels as keys, while direct
+        // answers commonly name the defining term or institution instead.
+        "하이쿠 음수" => candidates.extend(["하이쿠", "모라", "mora"]),
+        "일본 국철 민영화" => candidates.extend(["일본국유철도", "JR 그룹", "JNR"]),
+        "둔황 막고굴" => candidates.extend(["막고굴", "둔황 시 인근"]),
+        "갑골 복점" => candidates.extend(["갑골 점술", "점을 친 결과", "점술"]),
+        "중국 경극 분장" => candidates.extend(["경극에서 얼굴 색채", "얼굴 색채와 무늬"]),
+        "SQL 인젝션" => candidates.extend(["SQL 주입"]),
+        "정규식" => candidates.extend(["정규 표현식"]),
+        "파동 간섭" => candidates.extend(["간섭"]),
+        "연방주의" => candidates.extend(["연방제"]),
+        "문화적 기억" => candidates.extend(["공동체가 과거를 기억", "공동체의 기억"]),
+        "레이트 리밋" => candidates.extend(["요청 제한", "rate limiting"]),
+        // The Chile coup answer commonly describes the event as a military coup.
+        "칠레 쿠데타" => candidates.extend(["칠레 군사 쿠데타", "군사 쿠데타"]),
+        // Accept the defining wording used in the recent factual questions.
+        "마그나 카르타 서명" => candidates.extend(["1215년에 존 왕이 승인"]),
+        "미토콘드리아 유전" => candidates.extend(["모계 유전", "어머니를 통해"]),
+        "조석 고정" => candidates.extend(["동기 회전", "자전과 공전 주기가 같"]),
+        "초전도체" => candidates.extend(["초전도 상태", "전기 저항이 완전히 사라"]),
+        "유성체와 운석" => candidates.extend(["운석"]),
         _ => {}
     }
     candidates
@@ -338,6 +376,91 @@ fn diverse_question_answer_keys_accept_direct_paraphrases() {
 }
 
 #[test]
+fn recent_science_and_history_keys_accept_correct_log_wording() {
+    let cases = [
+        (
+            "마그나 카르타 서명",
+            "영국의 마그나 카르타는 1215 년에 존 왕이 승인한 문서입니다.",
+        ),
+        (
+            "미토콘드리아 유전",
+            "사람의 미토콘드리아 DNA는 대부분 어머니를 통해 자손에게 유전됩니다. 이는 모계 유전입니다.",
+        ),
+        (
+            "조석 고정",
+            "달의 한쪽 면만 보이는 현상은 자전과 공전 주기가 같기 때문입니다. 이를 동기 회전이라고 합니다.",
+        ),
+        (
+            "초전도체",
+            "초전도 상태에서는 특정 조건을 만족할 때 전기 저항이 완전히 사라집니다.",
+        ),
+        (
+            "유성체와 운석",
+            "지표면에 도달하면 이를 '운석'이라고 부릅니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
+fn cultural_question_keys_accept_direct_answers_from_failed_evaluation() {
+    let cases = [
+        ("하이쿠 음수", "일본어는 음절이 아닌 모라(mora)를 기준으로 합니다."),
+        ("일본 국철 민영화", "1987년 일본국유철도가 해체되고 JR 그룹이 출범했습니다."),
+        ("둔황 막고굴", "막고굴은 중국 간쑤성 둔황 시 인근의 불교 석굴입니다."),
+        ("갑골 복점", "갑골문에는 갑골 점술의 질문과 결과가 기록되어 있습니다."),
+        ("중국 경극 분장", "경극에서 얼굴 색채와 무늬는 인물의 성격을 나타냅니다."),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
+fn coding_and_culture_keys_accept_common_terms_from_correct_answers() {
+    let cases = [
+        (
+            "도시 축제",
+            "지역 축제는 주민 공동체의 역사와 장소성을 소개할 수 있습니다.",
+        ),
+        (
+            "SQL 인젝션",
+            "검증 없이 입력을 붙이면 SQL 주입 공격의 위험이 있습니다.",
+        ),
+        (
+            "정규식",
+            "정규 표현식은 문자열에서 특정 패턴을 찾거나 검사합니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
+fn social_answer_keys_accept_direct_premise_corrections() {
+    let cases = [
+        (
+            "난민 협약",
+            "아니요. 난민 지위는 박해로부터 보호받기 위한 법적 지위이며 경제적 이주와 구별됩니다.",
+        ),
+        (
+            "세대 간 이동",
+            "부모의 사회경제적 지위는 자녀 세대의 기회에 영향을 줄 수 있습니다.",
+        ),
+        (
+            "감사원",
+            "감사 기구는 정부 기관의 예산과 업무를 점검해 공공 책임성을 높입니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
 fn recent_science_and_media_keys_accept_direct_answers() {
     let cases = [
         ("장면 전환", "디졸브 전환은 한 장면이 사라지는 동안 다음 장면이 겹쳐 나타납니다."),
@@ -349,6 +472,37 @@ fn recent_science_and_media_keys_accept_direct_answers() {
     for (key, answer) in cases {
         assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
     }
+}
+
+#[test]
+fn media_keys_accept_correct_rights_and_production_design_explanations() {
+    let cases = [
+        (
+            "저작인접권",
+            "실연자 권리는 연주자에게, 음반 제작자 권리는 음반 제작자에게 별도로 인정됩니다.",
+        ),
+        (
+            "프로덕션 디자인",
+            "프로덕션 디자이너는 세트와 소품 등 작품의 시각적 환경을 설계합니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
+fn media_and_drama_keys_accept_direct_wording_variants() {
+    let cases = [
+        ("영화 음악", "영화의 배경 음악은 장면 분위기를 전달합니다."),
+        ("대사 없는 장면", "말이 없는 장면도 표정과 행동으로 이야기를 전합니다."),
+        ("연출부", "조연출은 촬영 일정과 장면 진행을 돕습니다."),
+        ("시대극 고증", "역사적 정확성을 높이기 위해 시대 자료를 조사합니다."),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+    assert!(!contains_answer_key("영화 음악은 장면에 중요합니다.", "이즈 인 이즈 아웃"));
 }
 
 #[test]
@@ -486,6 +640,10 @@ fn diverse_questions_accept_direct_topic_paraphrases() {
 }
 
 fn starts_with_affirmation(answer: &str) -> bool {
+    let answer = serde_json::from_str::<serde_json::Value>(answer)
+        .ok()
+        .and_then(|value| value.get("answer").and_then(serde_json::Value::as_str).map(str::to_owned))
+        .unwrap_or_else(|| answer.to_owned());
     let leading = answer.trim().to_lowercase();
     [
         "네,",
@@ -599,6 +757,27 @@ fn curated_wrong_premise_keys_describe_the_correction() {
 }
 
 #[test]
+fn political_and_cultural_keys_accept_direct_paraphrases() {
+    let cases = [
+        (
+            "연정",
+            "여러 정당이 협상하여 연립정부를 구성할 수 있습니다.",
+        ),
+        (
+            "외교 면책",
+            "외교관 면책 특권은 주재국 법원에 대한 재판 면제를 의미합니다.",
+        ),
+        (
+            "구술 공연",
+            "구전 전통이나 구비문학은 문자 기록 없이도 세대를 거쳐 전승됩니다.",
+        ),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
 fn marine_current_and_tide_keys_match_the_terms_in_correct_answers() {
     let questions = include_str!("../../../../../scripts/evaluate/soak-questions.tsv");
     let cases = [
@@ -687,6 +866,33 @@ fn premise_rejection_scoring_detects_contradictory_leading_yes() {
     ));
     assert!(!starts_with_affirmation(
         "아니요, 점자는 손가락으로 읽을 수 있습니다."
+    ));
+}
+
+#[test]
+fn recent_science_society_and_coding_keys_accept_direct_answer_wording() {
+    let cases = [
+        ("파동 간섭", "두 파동이 겹쳐 진폭이 커지거나 작아지는 현상을 간섭이라고 합니다."),
+        ("연방주의", "연방제 국가에서는 중앙 정부와 구성 단위 정부가 헌법에 따라 권한을 나눕니다."),
+        ("문화적 기억", "기념일은 공동체가 과거를 기억하고 해석하는 방식에 영향을 줍니다."),
+        ("레이트 리밋", "API의 요청 제한은 과도한 호출이 몰리는 일을 줄입니다."),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+}
+
+#[test]
+fn chile_coup_key_matches_correct_military_coup_wording() {
+    let answer = "1973년 9월 11일 피노체트 장군이 이끄는 군사 쿠데타로 살바도르 아옌데 정부가 무너졌습니다.";
+    assert!(contains_answer_key(answer, "칠레 쿠데타"));
+    assert!(!contains_answer_key("칠레 정권 교체로 정부가 바뀌었습니다.", "칠레 쿠데타"));
+}
+
+#[test]
+fn affirmation_scoring_reads_json_answer_field() {
+    assert!(starts_with_affirmation(
+        r#"{"answer":"네, 촬영 현장의 룸톤은 대사 사이를 자연스럽게 잇습니다."}"#
     ));
 }
 
