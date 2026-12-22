@@ -1,0 +1,151 @@
+{
+  "completed": 6,
+  "id": "c0565de4d7c9131276a9d942fd572848",
+  "result": {
+    "answer": "[처음] 이 화면은 완전히 빨간색으로 채워진 평면입니다.\n[마지막] 이 화면은 완전히 파란색으로 채워진 평평한 영역입니다.",
+    "audio_index": -1,
+    "duration_ms": 4000,
+    "evidence_ids": [
+      "f1",
+      "f6"
+    ],
+    "frames": [
+      {
+        "id": "f1",
+        "observation": "이 화면은 완전히 빨간색으로 채워진 평면입니다.",
+        "palette": [
+          {
+            "border": true,
+            "name": "빨간색",
+            "percent": 100,
+            "rgb": "#fd0000"
+          }
+        ],
+        "pts_ms": 0
+      },
+      {
+        "id": "f2",
+        "observation": "이 화면은 완전히 빨간색으로 채워진 평면입니다.",
+        "palette": [
+          {
+            "border": true,
+            "name": "빨간색",
+            "percent": 100,
+            "rgb": "#fd0000"
+          }
+        ],
+        "pts_ms": 800
+      },
+      {
+        "id": "f3",
+        "observation": "이 화면은 완전히 파란색으로 채워진 평평한 영역입니다.",
+        "palette": [
+          {
+            "border": true,
+            "name": "파란색",
+            "percent": 100,
+            "rgb": "#0000fe"
+          }
+        ],
+        "pts_ms": 2000
+      },
+      {
+        "id": "f4",
+        "observation": "이 화면은 완전히 파란색으로 채워진 평평한 영역입니다.",
+        "palette": [
+          {
+            "border": true,
+            "name": "파란색",
+            "percent": 100,
+            "rgb": "#0000fe"
+          }
+        ],
+        "pts_ms": 2400
+      },
+      {
+        "id": "f5",
+        "observation": "이 화면은 완전히 파란색으로 채워진 평평한 영역입니다.",
+        "palette": [
+          {
+            "border": true,
+            "name": "파란색",
+            "percent": 100,
+            "rgb": "#0000fe"
+          }
+        ],
+        "pts_ms": 3200
+      },
+      {
+        "id": "f6",
+        "observation": "이 화면은 완전히 파란색으로 채워진 평평한 영역입니다.",
+        "palette": [
+          {
+            "border": true,
+            "name": "파란색",
+            "percent": 100,
+            "rgb": "#0000fe"
+          }
+        ],
+        "pts_ms": 3900
+      }
+    ],
+    "metrics": {
+      "audio_decode_ms": 0.125812,
+      "frame_inference": [
+        {
+          "cpu_layers": 0,
+          "d2h_bytes": 64,
+          "decode_ms": 52.394137,
+          "decode_tps": 286.29157495236535,
+          "gpu_available_at_model_load_bytes": 7170359296,
+          "gpu_layers": 24,
+          "gpu_pool": 648189312,
+          "h2d_bytes": 262144,
+          "prefix_bytes": 0,
+          "reused_tokens": 0,
+          "ttft_ms": 260.914986
+        },
+        {
+          "cpu_layers": 0,
+          "d2h_bytes": 72,
+          "decode_ms": 81.323476,
+          "decode_tps": 209.04172861474834,
+          "gpu_available_at_model_load_bytes": 7170359296,
+          "gpu_layers": 24,
+          "gpu_pool": 648189312,
+          "h2d_bytes": 262144,
+          "prefix_bytes": 0,
+          "reused_tokens": 0,
+          "ttft_ms": 261.079163
+        }
+      ],
+      "gpu_used_at_model_load_bytes": 1561853952,
+      "peak_gpu_allocated_bytes": 687523200,
+      "process_peak_ram_bytes": 1395961856,
+      "queue_ms": 0.799401,
+      "resident_gpu_bytes": 648189312,
+      "text_load_ms": 0.0,
+      "total_ms": 1426.48627,
+      "video_decode_ms": 1.819165,
+      "vision": {
+        "cpu_linear": 0,
+        "d2h_bytes": 173539328,
+        "gpu_linear": 102,
+        "h2d_bytes": 922400768,
+        "peak_workspace": 39333888
+      },
+      "vision_load_ms": 0.071308,
+      "vision_ms": 1424.450022,
+      "working_set_bytes": 1396809728
+    },
+    "speech": [],
+    "video_index": 0,
+    "warnings": [
+      {
+        "code": "no_audio_track"
+      }
+    ]
+  },
+  "stage": "observe",
+  "status": "succeeded"
+}

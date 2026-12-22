@@ -1,0 +1,46 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+        "content": "서울",
+        "role": "assistant"
+      }
+    }
+  ],
+  "created": 1797904748,
+  "dr_ids": [
+    176490,
+    248046
+  ],
+  "dr_metrics": {
+    "cpu_layers": 0,
+    "d2h_bytes": 8,
+    "decode_ms": 3.455138,
+    "decode_tps": 289.4240403711806,
+    "gpu_available_at_model_load_bytes": 7170359296,
+    "gpu_layers": 24,
+    "gpu_pool": 648189312,
+    "gpu_used_at_model_load_bytes": 1561853952,
+    "h2d_bytes": 0,
+    "peak_gpu_allocated_bytes": 648189312,
+    "prefix_bytes": 0,
+    "process_peak_ram_bytes": 1395961856,
+    "queue_ms": 3.375157,
+    "resident_gpu_bytes": 648189312,
+    "reused_tokens": 0,
+    "text_load_ms": 0.0,
+    "total_ms": 64.561056,
+    "ttft_ms": 59.733599,
+    "working_set_bytes": 1396834304
+  },
+  "id": "chatcmpl-8562617999158",
+  "model": "qwen35-small",
+  "object": "chat.completion",
+  "usage": {
+    "completion_tokens": 2,
+    "prompt_tokens": 24,
+    "total_tokens": 26
+  }
+}

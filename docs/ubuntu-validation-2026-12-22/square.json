@@ -1,0 +1,75 @@
+{
+  "completed": 1,
+  "id": "870358f915c41c9ab6c7774723343d74",
+  "result": {
+    "answer": "빨간색 정사각형입니다.",
+    "audio_index": -1,
+    "duration_ms": 0,
+    "evidence_ids": [
+      "f1"
+    ],
+    "frames": [
+      {
+        "id": "f1",
+        "observation": "빨간색 정사각형입니다.",
+        "palette": [
+          {
+            "border": true,
+            "name": "흰색",
+            "percent": 67,
+            "rgb": "#ffffff"
+          },
+          {
+            "border": false,
+            "name": "빨간색",
+            "percent": 33,
+            "rgb": "#fd0000"
+          }
+        ],
+        "pts_ms": 0
+      }
+    ],
+    "metrics": {
+      "audio_decode_ms": 0.083928,
+      "foreground_color_source": "rgb",
+      "frame_inference": [
+        {
+          "cpu_layers": 0,
+          "d2h_bytes": 52,
+          "decode_ms": 45.309901,
+          "decode_tps": 264.84277685797633,
+          "gpu_available_at_model_load_bytes": 7170359296,
+          "gpu_layers": 24,
+          "gpu_pool": 648189312,
+          "h2d_bytes": 262144,
+          "prefix_bytes": 0,
+          "reused_tokens": 0,
+          "ttft_ms": 254.552938
+        }
+      ],
+      "gpu_used_at_model_load_bytes": 1561853952,
+      "peak_gpu_allocated_bytes": 687523200,
+      "process_peak_ram_bytes": 1389932544,
+      "queue_ms": 0.398408,
+      "resident_gpu_bytes": 648189312,
+      "text_load_ms": 801.982972,
+      "total_ms": 1725.482611,
+      "video_decode_ms": 0.439499,
+      "vision": {
+        "cpu_linear": 0,
+        "d2h_bytes": 86769664,
+        "gpu_linear": 51,
+        "h2d_bytes": 461200384,
+        "peak_workspace": 39333888
+      },
+      "vision_load_ms": 340.540545,
+      "vision_ms": 582.409157,
+      "working_set_bytes": 1390723072
+    },
+    "speech": [],
+    "video_index": 0,
+    "warnings": []
+  },
+  "stage": "observe",
+  "status": "succeeded"
+}

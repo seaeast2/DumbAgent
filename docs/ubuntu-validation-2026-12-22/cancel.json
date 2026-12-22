@@ -1,0 +1,11 @@
+{
+  "completed": 0,
+  "error": {
+    "code": "cancelled",
+    "message": "request cancelled",
+    "status": 409
+  },
+  "id": "495ae0ceac5ef365c04171a0ad591640",
+  "stage": "decode_frames",
+  "status": "cancelled"
+}

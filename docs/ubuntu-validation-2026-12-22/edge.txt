@@ -1,0 +1,2 @@
+missing 503 {"error":{"code":"model_unavailable","message":"model file missing: missing"}}
+limited 503 {"error":{"code":"out_of_memory","message":"GPU budget exceeded, session limit 1048576, required bytes including reserve 1185060224, available 7170359296"}}

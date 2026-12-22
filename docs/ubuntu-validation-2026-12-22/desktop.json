@@ -1,0 +1,334 @@
+{
+  "cpu": [
+    {
+      "schema_version": 1,
+      "session_id": "ecb84b87-fe3b-4862-af99-6e913aeae59a",
+      "turn_id": "b1f731f5-a15b-4e70-a24a-ca2553410ab5",
+      "seq": 3,
+      "timestamp_ms": 1797904866768,
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.049266,
+        "text_load_ms": 2308.918364,
+        "ttft_ms": 22281.246694,
+        "decode_ms": 377.102684,
+        "decode_tps": 5.303595240388159,
+        "total_ms": 24972.849022,
+        "cpu_layers": 28,
+        "gpu_layers": 0,
+        "gpu_pool": 0,
+        "h2d_bytes": 0,
+        "d2h_bytes": 0,
+        "working_set_bytes": 4889886720,
+        "process_peak_ram_bytes": 4889448448,
+        "peak_gpu_allocated_bytes": 0,
+        "gpu_used_at_model_load_bytes": 0,
+        "gpu_available_at_model_load_bytes": 0,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 92,
+      "completion_tokens": 3,
+      "elapsed_ms": 24973,
+      "queue_ms": 0,
+      "finish_reason": "stop"
+    },
+    {
+      "schema_version": 1,
+      "session_id": "ecb84b87-fe3b-4862-af99-6e913aeae59a",
+      "turn_id": "b1f731f5-a15b-4e70-a24a-ca2553410ab5",
+      "seq": 4,
+      "timestamp_ms": 1797904866819,
+      "type": "answer_ready",
+      "text": "서울"
+    },
+    {
+      "schema_version": 1,
+      "session_id": "ecb84b87-fe3b-4862-af99-6e913aeae59a",
+      "turn_id": "b1f731f5-a15b-4e70-a24a-ca2553410ab5",
+      "seq": 5,
+      "timestamp_ms": 1797904866827,
+      "type": "turn_ended",
+      "outcome": {
+        "contract": {
+          "goal_id": "b1f731f5-a15b-4e70-a24a-ca2553410ab5",
+          "version": 1,
+          "steps": [
+            "결과 보고"
+          ],
+          "forbidden": [],
+          "only_path": null,
+          "inspect": false,
+          "edit": false,
+          "reproduce": false,
+          "verify": false,
+          "regression": false,
+          "no_process": false,
+          "no_tests_edit": false,
+          "no_write": false,
+          "preserve_values": false,
+          "ambiguous": false
+        },
+        "state": "achieved",
+        "satisfied": [],
+        "outstanding": [],
+        "checkpoints": [],
+        "checks": [],
+        "changed": [],
+        "batch_changed": false,
+        "input_version": 0,
+        "format_retries": 0,
+        "edit_retries": 0,
+        "approval_ms": 0,
+        "previous_turn": null
+      },
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "cuda": [
+    {
+      "schema_version": 1,
+      "session_id": "b9e75954-0c1b-4f37-b7e2-ccebeb908b3b",
+      "turn_id": "0a8f48d6-e2af-44e9-8748-ef228b02226c",
+      "seq": 3,
+      "timestamp_ms": 1797904835779,
+      "type": "model_finished",
+      "stats": {
+        "queue_ms": 0.018601,
+        "text_load_ms": 2622.242379,
+        "ttft_ms": 1878.531166,
+        "decode_ms": 44.679925,
+        "decode_tps": 44.76283252489793,
+        "total_ms": 4547.49555,
+        "cpu_layers": 0,
+        "gpu_layers": 28,
+        "gpu_pool": 5153716224,
+        "h2d_bytes": 0,
+        "d2h_bytes": 12,
+        "working_set_bytes": 4879646720,
+        "process_peak_ram_bytes": 4879122432,
+        "peak_gpu_allocated_bytes": 5153716224,
+        "gpu_used_at_model_load_bytes": 6138101760,
+        "gpu_available_at_model_load_bytes": 7098793984,
+        "reused_tokens": 0,
+        "prefix_bytes": 0
+      },
+      "prompt_tokens": 92,
+      "completion_tokens": 3,
+      "elapsed_ms": 4548,
+      "queue_ms": 0,
+      "finish_reason": "stop"
+    },
+    {
+      "schema_version": 1,
+      "session_id": "b9e75954-0c1b-4f37-b7e2-ccebeb908b3b",
+      "turn_id": "0a8f48d6-e2af-44e9-8748-ef228b02226c",
+      "seq": 4,
+      "timestamp_ms": 1797904835845,
+      "type": "answer_ready",
+      "text": "서울"
+    },
+    {
+      "schema_version": 1,
+      "session_id": "b9e75954-0c1b-4f37-b7e2-ccebeb908b3b",
+      "turn_id": "0a8f48d6-e2af-44e9-8748-ef228b02226c",
+      "seq": 5,
+      "timestamp_ms": 1797904835891,
+      "type": "turn_ended",
+      "outcome": {
+        "contract": {
+          "goal_id": "0a8f48d6-e2af-44e9-8748-ef228b02226c",
+          "version": 1,
+          "steps": [
+            "결과 보고"
+          ],
+          "forbidden": [],
+          "only_path": null,
+          "inspect": false,
+          "edit": false,
+          "reproduce": false,
+          "verify": false,
+          "regression": false,
+          "no_process": false,
+          "no_tests_edit": false,
+          "no_write": false,
+          "preserve_values": false,
+          "ambiguous": false
+        },
+        "state": "achieved",
+        "satisfied": [],
+        "outstanding": [],
+        "checkpoints": [],
+        "checks": [],
+        "changed": [],
+        "batch_changed": false,
+        "input_version": 0,
+        "format_retries": 0,
+        "edit_retries": 0,
+        "approval_ms": 0,
+        "previous_turn": null
+      },
+      "status": "success",
+      "message": "완료"
+    }
+  ],
+  "media": [
+    {
+      "schema_version": 1,
+      "session_id": "6f472d57-a7d3-4c38-a9e3-361e183a03d0",
+      "turn_id": "f621d5de-f51a-49a9-9968-3360bcbbc695",
+      "seq": 4,
+      "timestamp_ms": 1797904875166,
+      "type": "answer_ready",
+      "text": "[개인 자료 답변 · 현재 화면에서만 표시]"
+    },
+    {
+      "schema_version": 1,
+      "session_id": "6f472d57-a7d3-4c38-a9e3-361e183a03d0",
+      "turn_id": "f621d5de-f51a-49a9-9968-3360bcbbc695",
+      "seq": 5,
+      "timestamp_ms": 1797904875252,
+      "type": "turn_ended",
+      "outcome": {
+        "contract": {
+          "goal_id": "f621d5de-f51a-49a9-9968-3360bcbbc695",
+          "version": 1,
+          "steps": [
+            "결과 보고"
+          ],
+          "forbidden": [],
+          "only_path": null,
+          "inspect": false,
+          "edit": false,
+          "reproduce": false,
+          "verify": false,
+          "regression": false,
+          "no_process": false,
+          "no_tests_edit": false,
+          "no_write": false,
+          "preserve_values": false,
+          "ambiguous": false
+        },
+        "state": "achieved",
+        "satisfied": [],
+        "outstanding": [],
+        "checkpoints": [],
+        "checks": [],
+        "changed": [],
+        "batch_changed": false,
+        "input_version": 0,
+        "format_retries": 0,
+        "edit_retries": 0,
+        "approval_ms": 0,
+        "previous_turn": null
+      },
+      "status": "success",
+      "message": "완료"
+    },
+    {
+      "schema_version": 1,
+      "session_id": "348270b8-6a87-4b2e-b842-8123831482ca",
+      "turn_id": "41ef9034-4e32-4d21-af50-bdfdb6106570",
+      "seq": 4,
+      "timestamp_ms": 1797904882587,
+      "type": "answer_ready",
+      "text": "[개인 자료 답변 · 현재 화면에서만 표시]"
+    },
+    {
+      "schema_version": 1,
+      "session_id": "348270b8-6a87-4b2e-b842-8123831482ca",
+      "turn_id": "41ef9034-4e32-4d21-af50-bdfdb6106570",
+      "seq": 5,
+      "timestamp_ms": 1797904882589,
+      "type": "turn_ended",
+      "outcome": {
+        "contract": {
+          "goal_id": "41ef9034-4e32-4d21-af50-bdfdb6106570",
+          "version": 1,
+          "steps": [
+            "결과 보고"
+          ],
+          "forbidden": [],
+          "only_path": null,
+          "inspect": false,
+          "edit": false,
+          "reproduce": false,
+          "verify": false,
+          "regression": false,
+          "no_process": false,
+          "no_tests_edit": false,
+          "no_write": false,
+          "preserve_values": false,
+          "ambiguous": false
+        },
+        "state": "achieved",
+        "satisfied": [],
+        "outstanding": [],
+        "checkpoints": [],
+        "checks": [],
+        "changed": [],
+        "batch_changed": false,
+        "input_version": 0,
+        "format_retries": 0,
+        "edit_retries": 0,
+        "approval_ms": 0,
+        "previous_turn": null
+      },
+      "status": "success",
+      "message": "완료"
+    },
+    {
+      "schema_version": 1,
+      "session_id": "3535490a-cf9f-4a19-9dae-70607f9299cd",
+      "turn_id": "cee3e69c-1680-425d-be01-f07cea2d6c78",
+      "seq": 4,
+      "timestamp_ms": 1797904890994,
+      "type": "answer_ready",
+      "text": "[개인 자료 답변 · 현재 화면에서만 표시]"
+    },
+    {
+      "schema_version": 1,
+      "session_id": "3535490a-cf9f-4a19-9dae-70607f9299cd",
+      "turn_id": "cee3e69c-1680-425d-be01-f07cea2d6c78",
+      "seq": 5,
+      "timestamp_ms": 1797904890996,
+      "type": "turn_ended",
+      "outcome": {
+        "contract": {
+          "goal_id": "cee3e69c-1680-425d-be01-f07cea2d6c78",
+          "version": 1,
+          "steps": [
+            "결과 보고"
+          ],
+          "forbidden": [],
+          "only_path": null,
+          "inspect": false,
+          "edit": false,
+          "reproduce": false,
+          "verify": false,
+          "regression": false,
+          "no_process": false,
+          "no_tests_edit": false,
+          "no_write": false,
+          "preserve_values": false,
+          "ambiguous": false
+        },
+        "state": "achieved",
+        "satisfied": [],
+        "outstanding": [],
+        "checkpoints": [],
+        "checks": [],
+        "changed": [],
+        "batch_changed": false,
+        "input_version": 0,
+        "format_retries": 0,
+        "edit_retries": 0,
+        "approval_ms": 0,
+        "previous_turn": null
+      },
+      "status": "success",
+      "message": "완료"
+    }
+  ]
+}
