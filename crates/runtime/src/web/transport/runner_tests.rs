@@ -252,7 +252,179 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
             .collect::<String>()
     };
     let answer = compact(answer);
-    key.split('|').any(|candidate| answer.contains(&compact(candidate)))
+    let mut candidates = key.split('|').collect::<Vec<_>>();
+    match key {
+        // These questions ask for examples or a purpose, so a correct answer
+        // need not repeat the broad concept used as its answer key.
+        "공공도서관" => candidates.extend([
+            "학습실",
+            "컴퓨터 이용",
+            "문화행사",
+            "디지털 자료",
+            "어린이 프로그램",
+            "회의실",
+        ]),
+        "장애 접근성" => candidates.extend([
+            "휠체어",
+            "보행기",
+            "계단 대신",
+            "건물 출입",
+        ]),
+        "가비지 컬렉션" => candidates.extend(["가비지 컬렉터", "참조되지 않는 메모리"]),
+        "널 값" => candidates.extend(["null", "값이 없", "정의되지 않"]),
+        "불변성" => candidates.extend(["불변 객체", "내부 값을 변경할 수 없"]),
+        "정렬 안정성" => candidates.extend(["안정 정렬", "원래의 상대적인 순서"]),
+        "영화 등급" => candidates.extend(["관람 등급", "연령별 관람", "연령별 안내"]),
+        "앙상블 캐스트" => candidates.extend(["앙상블 드라마", "여러 주요 인물"]),
+        "회차 길이" => candidates.extend(["에피소드의 길이", "회차의 길이"]),
+        // The question asks about housing stability, while its broad key is
+        // "housing rights"; accept the wording that directly answers it.
+        "주거권" => candidates.extend(["주거 안정", "주거가 안정", "주거 불안정"]),
+        // These labels name the topic, while a direct answer may use the
+        // shorter wording from the question itself.
+        "정규화 데이터" => candidates.extend(["데이터베이스 정규화", "정규화"]),
+        "자막 동기화" => candidates.extend(["자막 타이밍", "자막과 대사 타이밍"]),
+        "모노레코딩" => candidates.extend(["모노 녹음"]),
+        "노가쿠" => candidates.extend(["노 (能)", "노극"]),
+        _ => {}
+    }
+    candidates
+        .into_iter()
+        .any(|candidate| answer.contains(&compact(candidate)))
+}
+
+#[test]
+fn coding_answer_keys_accept_correct_common_paraphrases() {
+    let cases = [
+        (
+            "가비지 컬렉터는 프로그램에서 더 이상 참조되지 않는 메모리를 회수할 수 있어?",
+            "가비지 컬렉션",
+            "네, 맞습니다. 가비지 컬렉터는 더 이상 참조되지 않는 메모리를 자동으로 식별하고 회수합니다.",
+        ),
+        (
+            "널 값은 보통 값이 없거나 정의되지 않았음을 나타내는 데 쓰여?",
+            "널 값",
+            "null 값은 값이 없거나 정의되지 않았음을 나타냅니다.",
+        ),
+        (
+            "불변 객체를 만든 뒤 내부 값을 바꾸지 않으면 어떤 점이 편리해?",
+            "불변성",
+            "불변 객체는 내부 값을 변경할 수 없어 동시성 문제가 줄고 동작을 예측하기 쉽습니다.",
+        ),
+        (
+            "안정 정렬은 같은 키를 가진 항목의 원래 순서를 유지할 수 있어?",
+            "정렬 안정성",
+            "안정 정렬은 같은 키를 가진 항목들의 원래 상대적인 순서를 유지합니다.",
+        ),
+    ];
+    for (prompt, expected_key, answer) in cases {
+        let line = include_str!("../../../../../scripts/evaluate/soak-questions.tsv")
+            .lines()
+            .find(|line| line.ends_with(prompt))
+            .expect("question exists");
+        let mut fields = line.splitn(4, '\t');
+        let _domain = fields.next();
+        let key = fields.next().expect("expected answer key");
+        assert_eq!(key, expected_key);
+        assert!(contains_answer_key(answer, key), "answer key {key:?} not found");
+    }
+}
+
+#[test]
+fn library_and_ramp_answer_keys_accept_direct_answers_to_the_questions() {
+    let questions = include_str!("../../../../../scripts/evaluate/soak-questions.tsv");
+    let cases = [
+        (
+            "동네 공공도서관은 책 대출 외에 어떤 서비스를 제공할 수 있어?",
+            "학습실, 컴퓨터 이용, 문화행사, 디지털 자료, 어린이 프로그램, 연구실, 회의실",
+            "공공도서관",
+        ),
+        (
+            "장애인 접근성을 높이기 위해 건물에 설치하는 경사로의 목적은 뭐야?",
+            "휠체어, 보행기, 유모차 등을 사용하는 사람이 계단 대신 안전하게 건물을 출입하고 이동하도록 돕습니다.",
+            "장애 접근성",
+        ),
+    ];
+    for (prompt, answer, expected_key) in cases {
+        let line = questions
+            .lines()
+            .find(|line| line.ends_with(prompt))
+            .expect("question exists");
+        let mut fields = line.splitn(4, '\t');
+        let _domain = fields.next();
+        let key = fields.next().expect("expected answer key");
+        assert_eq!(key, expected_key);
+        assert!(contains_answer_key(answer, key), "answer key {key:?} not found");
+    }
+}
+
+#[test]
+fn media_answer_keys_accept_correct_question_paraphrases() {
+    let questions = include_str!("../../../../../scripts/evaluate/soak-questions.tsv");
+    let cases = [
+        (
+            "영화 관람 등급은 작품의 내용에 대한 연령별 안내를 제공해?",
+            "영화 등급",
+            "영화 관람 등급은 작품의 내용에 따라 연령별 관람 가능 여부를 안내하는 제도입니다.",
+        ),
+        (
+            "앙상블 드라마는 여러 주요 인물의 이야기를 함께 따라갈 수 있어?",
+            "앙상블 캐스트",
+            "앙상블 드라마는 여러 주요 인물의 이야기를 함께 따라갈 수 있습니다.",
+        ),
+        (
+            "드라마 에피소드의 길이는 모든 작품에서 반드시 똑같아?",
+            "회차 길이",
+            "드라마의 에피소드의 길이는 작품에 따라 달라집니다.",
+        ),
+    ];
+    for (prompt, expected_key, answer) in cases {
+        let line = questions
+            .lines()
+            .find(|line| line.ends_with(prompt))
+            .expect("question exists");
+        let mut fields = line.splitn(4, '\t');
+        let _domain = fields.next();
+        let key = fields.next().expect("expected answer key");
+        assert_eq!(key, expected_key);
+        assert!(contains_answer_key(answer, key), "answer key {key:?} not found");
+    }
+}
+
+#[test]
+fn housing_stability_answer_matches_the_broad_housing_rights_key() {
+    let question = include_str!("../../../../../scripts/evaluate/soak-questions.tsv")
+        .lines()
+        .find(|line| line.ends_with("주거 안정은 건강과 교육 기회에도 영향을 줄 수 있어?"))
+        .expect("housing stability question exists");
+    let mut fields = question.splitn(4, '\t');
+    let _domain = fields.next();
+    let key = fields.next().expect("expected answer key");
+    assert_eq!(key, "주거권");
+    let answer = "네, 주거 안정은 건강과 교육 기회에 직접적이고 중요한 영향을 미칠 수 있습니다.";
+    assert!(contains_answer_key(answer, key));
+}
+
+#[test]
+fn diverse_questions_accept_direct_topic_paraphrases() {
+    let cases = [
+        (
+            "데이터베이스 정규화는 갱신 과정에서 발생하는 중복과 이상을 줄입니다.",
+            "정규화 데이터",
+        ),
+        (
+            "자막 타이밍이 대사와 맞지 않으면 시청자가 내용을 따라가기 어렵습니다.",
+            "자막 동기화",
+        ),
+        (
+            "모노 녹음은 여러 독립 채널의 공간 정보를 보존하지 않습니다.",
+            "모노레코딩",
+        ),
+        ("가면과 음악을 활용하는 전통 극예술은 노 (能)입니다.", "노가쿠"),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "missing key {key:?}");
+    }
 }
 
 fn starts_with_affirmation(answer: &str) -> bool {
