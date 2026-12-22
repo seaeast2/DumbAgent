@@ -1,0 +1,176 @@
+use agent_core::{EventData, Mode, Risk, Status};
+use anyhow::{Context, Result, ensure};
+use dumbagent_runtime::{Config, LOCAL_SEARXNG_ENDPOINT, RunnerConfig, Runtime};
+use serde_json::Value;
+
+const QUERIES: [(&str, &str); 3] = [
+    (
+        "Billboard Hot 100 March 5 1983 number one song",
+        "Billie Jean",
+    ),
+    (
+        "NASA Apollo 11 first Moon landing date NASA",
+        "July 20, 1969",
+    ),
+    (
+        "Japan official number of prefectures 47",
+        "47",
+    ),
+];
+
+#[tokio::test]
+#[ignore = "requires a live SearXNG endpoint, public web access, local model and Runner"]
+async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
+    let required = |name| std::env::var(name).with_context(|| format!("Set {name}"));
+    let runner = RunnerConfig {
+        exe: required("DUMBAGENT_WEB_TEST_RUNNER")?.into(),
+        config: required("DUMBAGENT_WEB_TEST_CONFIG")?.into(),
+        model: Some(required("DUMBAGENT_WEB_TEST_MODEL")?),
+        endpoint: std::env::var("DUMBAGENT_WEB_TEST_ENDPOINT").ok(),
+        features: dumbagent_runner::Features {
+            structured_output: true,
+            native_tools: true,
+            prefix_cache: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    ensure!(runner.exe.is_absolute() && runner.exe.is_file());
+    ensure!(runner.config.is_absolute() && runner.config.is_file());
+
+    let temp = tempfile::tempdir()?;
+    let workspace = temp.path().join("live-web-workspace");
+    std::fs::create_dir_all(&workspace)?;
+    let mut config = Config::default();
+    config.runner = runner;
+    config.workspace = workspace;
+    config.data_dir = temp.path().join("data");
+    config.web = true;
+    config.search_endpoint = Some(
+        std::env::var("DUMBAGENT_WEB_TEST_SEARCH_ENDPOINT")
+            .unwrap_or_else(|_| LOCAL_SEARXNG_ENDPOINT.to_owned()),
+    );
+    let runtime = Runtime::open(config)?;
+
+    let offset = std::env::var("DUMBAGENT_WEB_TEST_OFFSET")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0)
+        % QUERIES.len();
+    let batch = std::env::var("DUMBAGENT_WEB_TEST_BATCH")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(1)
+        .clamp(1, QUERIES.len());
+    let mut passed = 0;
+
+    for step in 0..batch {
+        let (query, expected_fact) = QUERIES[(offset + step) % QUERIES.len()];
+        let prompt = format!(
+            "실제 웹에서 다음 공개 검색어를 검색해: '{query}'. 검색 후보의 요약만 인용하지 말고 외부 원문 페이지를 직접 가져와 확인해. 원문에서 이 주제의 핵심을 짧게 답하고, 원문 출처 링크와 조회 시각을 표시해."
+        );
+        eprintln!("live case={} query={query:?}", (offset + step) % QUERIES.len() + 1);
+        let mut handle = runtime.start(None, prompt, Mode::Edit).await?;
+        let mut calls = Vec::new();
+        let mut approvals = 0usize;
+        let mut denied = 0usize;
+        let mut original_url = None::<String>;
+        let mut retrieved_at = None::<String>;
+        let mut report_verified = false;
+        let mut answer = None::<String>;
+        let mut status = None;
+
+        while let Some(event) = handle.events.recv().await {
+            match event.data {
+                EventData::ApprovalRequested {
+                    approval_id,
+                    call,
+                    risk,
+                    ..
+                } => {
+                    let allowed = risk == Risk::Network
+                        && matches!(call.name.as_str(), "web_search" | "fetch_url")
+                        && approvals < 6;
+                    if allowed {
+                        approvals += 1;
+                        eprintln!("live approval {} args={}", call.name, call.args);
+                    } else {
+                        denied += 1;
+                        eprintln!("live denied unexpected approval {}", call.name);
+                    }
+                    handle.control.approve(approval_id, allowed);
+                }
+                EventData::ToolStarted { call, .. } => calls.push(call.name),
+                EventData::ToolFinished { name, result, .. }
+                    if name == "fetch_url" && result.success =>
+                {
+                    let original: Value = serde_json::from_str(&result.output)?;
+                    let url = original["source"].as_str().context("original URL missing")?;
+                    ensure!(url.starts_with("https://"), "original source was not HTTPS: {url}");
+                    ensure!(
+                        !url.contains(".example") && !url.contains("127.0.0.1"),
+                        "fetch did not reach a public web origin: {url}"
+                    );
+                    ensure!(
+                        original["content"].as_str().is_some_and(|content| !content.is_empty()),
+                        "fetched source has no original content: {url}"
+                    );
+                    original_url = Some(url.to_owned());
+                    retrieved_at = original["retrieved_at"].as_str().map(str::to_owned);
+                    eprintln!("live original fetched url={url}");
+                }
+                EventData::ToolFinished { name, result, .. }
+                    if name == "research_report" =>
+                {
+                    report_verified = result.success;
+                    eprintln!("live original verification success={}", result.success);
+                }
+                EventData::AnswerReady { text, .. } => answer = Some(text),
+                EventData::QuestionAsked { .. } => handle.control.cancel(),
+                EventData::TurnEnded { status: ended, message, .. } => {
+                    status = Some(ended);
+                    if ended != Status::Success {
+                        eprintln!("live case ended {ended:?}: {message}");
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let answer = answer.unwrap_or_default();
+        let source_cited = original_url
+            .as_deref()
+            .is_some_and(|url| answer.contains(url));
+        let time_cited = retrieved_at
+            .as_deref()
+            .is_some_and(|timestamp| answer.contains(timestamp));
+        let answer_has_expected_fact = answer
+            .to_lowercase()
+            .contains(&expected_fact.to_lowercase());
+        let passes = status == Some(Status::Success)
+            && calls.iter().any(|call| call == "web_search")
+            && calls.iter().any(|call| call == "fetch_url")
+            && calls.iter().any(|call| call == "sources")
+            && calls.iter().any(|call| call == "research_report")
+            && report_verified
+            && source_cited
+            && time_cited
+            && answer_has_expected_fact
+            && denied == 0;
+        if passes {
+            passed += 1;
+        }
+        eprintln!(
+            "live case={} result={} tools={calls:?} approvals={approvals} source_cited={source_cited} time_cited={time_cited} expected_fact={answer_has_expected_fact}",
+            (offset + step) % QUERIES.len() + 1,
+            if passes { "PASS" } else { "FAIL" },
+        );
+        if !answer.is_empty() {
+            eprintln!("live answer={answer:?}");
+        }
+    }
+
+    runtime.shutdown().await;
+    ensure!(passed == batch, "real-web cases passed {passed}/{batch}");
+    Ok(())
+}
