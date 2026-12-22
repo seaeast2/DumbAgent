@@ -377,6 +377,16 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "프로덕션 디자인" => candidates.extend(["프로덕션 디자이너", "시각적 환경을 설계"]),
         // Accept standard wording variants used in direct answers to these prompts.
         "영화 음악" => candidates.extend(["배경 음악", "영화의 배경음악"]),
+        // Science answers often state the defining fact without repeating the
+        // compact topic label used by the soak question.
+        "미생물 군집" => candidates.extend(["장내 미생물", "장내미생물", "gut microbiota"]),
+        "해양 염분" => candidates.extend(["염분 농도", "염분이 높", "염분이 낮"]),
+        "광합성 색소" => candidates.extend(["붉은빛과 푸른빛", "빨간빛과 파란빛"]),
+        "잠열" => candidates.extend(["상변화", "분자 간 결합", "분자 간 거리"]),
+        "허블 팽창" => candidates.extend(["허블 법칙", "허블의 법칙"]),
+        "자기 북극" => candidates.extend(["자력 북극", "자기 북극점", "자력 북극점"]),
+        "단백질 접힘" => candidates.extend(["3차원 구조", "입체 구조"]),
+        "백신 면역" => candidates.extend(["백신은 면역계", "백신은 면역 체계"]),
         "대사 없는 장면" => candidates.extend(["말이 없는 장면", "대사 없이"]),
         "연출부" => candidates.extend(["조연출"]),
         "시대극 고증" => candidates.extend(["역사적 정확성", "해당 시대의 자료를 참고"]),
@@ -1056,6 +1066,23 @@ fn answer_key_scoring_accepts_explicit_paraphrase_aliases() {
         ("동료 심사를 통과한 논문도 오류가 있을 수 있습니다.", "학술지|동료 심사"),
         ("응답자가 많아도 표본 편향은 사라지지 않습니다.", "설문 표본|표본 편향"),
         ("무작위 실험은 인과 관계 추정에 유용합니다.", "인과 추론|인과 관계"),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "missing answer key {key:?}");
+    }
+}
+
+#[test]
+fn science_answer_keys_accept_direct_correct_wording() {
+    let cases = [
+        ("장내 미생물 (Gut Microbiota)이 살고 있습니다.", "미생물 군집"),
+        ("바닷물의 염분 농도는 지역과 수온에 따라 달라집니다.", "해양 염분"),
+        ("엽록소는 붉은빛과 푸른빛을 주로 흡수합니다.", "광합성 색소"),
+        ("상변화 과정에서 열에너지는 계속 흡수됩니다.", "잠열"),
+        ("이 현상을 허블 법칙이라고 합니다.", "허블 팽창"),
+        ("바늘은 자력 북극점을 가리킵니다.", "자기 북극"),
+        ("단백질의 3차원 구조는 기능에 영향을 미칩니다.", "단백질 접힘"),
+        ("백신은 면역계를 훈련시켜 감염 위험을 낮춥니다.", "백신 면역"),
     ];
     for (answer, key) in cases {
         assert!(contains_answer_key(answer, key), "missing answer key {key:?}");
