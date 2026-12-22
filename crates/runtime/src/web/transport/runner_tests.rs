@@ -304,6 +304,10 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "정조와 수원 화성" => candidates.extend(["수원 화성"]),
         "세종대왕릉" => candidates.extend(["영릉", "세종대왕과 소헌왕후의 능"]),
         "경주 불국사" => candidates.extend(["불국사"]),
+        // These logged answers name the historical subject and site in
+        // natural Korean word order rather than repeating the compact key.
+        "고려 팔관회" => candidates.extend(["팔관회"]),
+        "경주 첨성대" => candidates.extend(["첨성대"]),
         // Accept concise definitions used by the animation evaluation prompts.
         "캐릭터 실루엣" => candidates.extend(["검은 윤곽만으로", "윤곽만으로 보아도 구별"]),
         "2D와 3D 혼합" => candidates.extend(["2D 캐릭터와 3D 배경", "2D와 3D를 함께"]),
@@ -1288,6 +1292,14 @@ fn social_science_keys_accept_logged_concept_wording() {
 #[test]
 fn animation_and_korean_history_keys_accept_named_answer_terms() {
     let cases = [
+        (
+            "네, 고려의 팔관회는 불교와 토착 신앙 요소가 어우러진 국가 행사였습니다.",
+            "고려 팔관회",
+        ),
+        (
+            "네, 첨성대는 경상북도 경주에 남아 있는 신라 시대의 천문 관측 시설로 추정되는 유적입니다.",
+            "경주 첨성대",
+        ),
         (
             "캐릭터의 입 움직임을 대사 소리에 맞추는 작업을 립싱크라고 합니다.",
             "입 모양 동기화",
