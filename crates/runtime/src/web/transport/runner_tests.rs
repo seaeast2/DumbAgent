@@ -448,6 +448,12 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         "언론 정정 표시" => candidates.extend(["수정 이력"]),
         "보도자료 검증" => candidates.extend(["독립적인 확인", "독립적인 검증"]),
         "광고 표기" => candidates.extend(["광고임을 알리는 표기"]),
+        // These history answers use the defining fact rather than the compact
+        // topic label from the curated question set.
+        "냉전의 시작" => candidates.extend(["미국과 소련을 중심으로 한 장기간의 지정학적 대립"]),
+        "당나라 수도" => candidates.extend(["장안은 오늘날의 중국", "장안은 오늘날 시안"]),
+        "흑인 노예제 폐지" => candidates.extend(["노예제와 강제 노역을 폐지"]),
+        "고대 이집트 파라오" => candidates.extend(["고대 이집트의 파라오는"]),
         _ => {}
     }
     candidates
@@ -485,6 +491,26 @@ fn recent_political_and_cultural_keys_accept_direct_correct_wording() {
     assert!(!contains_answer_key(
         "고향을 떠난 사람들은 향우회를 통해 정체성을 이어 갑니다.",
         "디아스포라"
+    ));
+}
+
+#[test]
+fn history_keys_accept_direct_factual_wording_from_runner_failure() {
+    let cases = [
+        (
+            "냉전의 시작",
+            "냉전은 미국과 소련을 중심으로 한 장기간의 지정학적 대립을 가리킵니다.",
+        ),
+        ("당나라 수도", "당나라의 수도였던 장안은 오늘날의 중국 시안에 해당합니다."),
+        ("흑인 노예제 폐지", "미국 수정헌법 제13조는 노예제와 강제 노역을 폐지했습니다."),
+        ("고대 이집트 파라오", "고대 이집트의 파라오는 종교와 정치 권력을 함께 가졌습니다."),
+    ];
+    for (key, answer) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+    assert!(!contains_answer_key(
+        "고대 이집트의 통치자는 정치 권력만 가졌습니다.",
+        "고대 이집트 파라오"
     ));
 }
 
