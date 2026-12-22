@@ -993,7 +993,7 @@ impl WebEvidenceStep {
                 request.json = false;
                 request.tools.clear();
                 request.delta = None;
-                request.max_tokens = request.max_tokens.min(512);
+                request.max_tokens = request.max_tokens.min(1024);
                 if [
                     "verbatim",
                     "exact sentences",
@@ -1090,10 +1090,12 @@ fn verified_web_answer_has_no_tool_or_json_channel() {
     let mut request = ModelRequest {
         user: json!({"task":context.task,"completed":["preview"]}).to_string(),
         json: true,
+        max_tokens: 2048,
         ..Default::default()
     };
     WebEvidenceStep::Answer.focus(&mut request, &context, 8192, 8200);
     assert!(!request.json && request.tools.is_empty() && request.delta.is_none());
+    assert_eq!(request.max_tokens, 1024);
     assert!(request.user.contains("Original sentence."));
     assert!(!request.user.contains("preview") && request.user.contains("example.org"));
     let mut reply = ModelReply {
