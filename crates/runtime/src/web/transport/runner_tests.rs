@@ -317,6 +317,13 @@ fn contains_answer_key(answer: &str, key: &str) -> bool {
         }
         // The answer keys for these prompts are compact labels; accept the
         // defining wording used in a direct explanation of each concept.
+        // These answers from the Korea/Japan/China soak batch state the
+        // requested fact directly without repeating the full topic label.
+        "일본 지진" => candidates.extend(["여러 지각판이 만나는 경계", "지진 활동이 매우 활발"]),
+        "도쿄 올림픽" => candidates.extend(["도쿄는 1964년 하계 올림픽을 개최"]),
+        "일본 도도부현" => candidates.extend(["도도부현 체계"]),
+        "진시황릉 병마용" => candidates.extend(["진시황릉 주변에서 발견된 병마용"]),
+        "중국 차 문화" => candidates.extend(["차를 마시는 문화는 중국에서"]),
         "공공 편집권" => candidates.extend(["추천 시스템", "정보 노출에 직접적인 영향을"]),
         "제작 주체와 제작지를 살펴야 해" => {
             candidates.extend(["배우의 국적과 드라마의 제작 국가는 다른 개념"])
@@ -1556,6 +1563,30 @@ fn japanese_answer_keys_accept_direct_correct_wording() {
     }
     assert!(!contains_answer_key("일본의 국회는 단원제입니다.", "일본 국회"));
     assert!(!contains_answer_key("일본 학교는 9월에 새 학년을 시작합니다.", "일본 학교 학기"));
+}
+
+#[test]
+fn diverse_soak_keys_accept_direct_fact_wording() {
+    let cases = [
+        (
+            "일본은 태평양 판, 북아메리카 판, 유라시아 판, 필리핀 판 등 여러 지각판이 만나는 경계에 위치해 있어 지진 활동이 매우 활발한 편입니다.",
+            "일본 지진",
+        ),
+        ("도쿄는 1964년 하계 올림픽을 개최했습니다.", "도쿄 올림픽"),
+        ("일본의 지방 행정 구역은 도도부현 체계로 구성돼 있습니다.", "일본 도도부현"),
+        (
+            "진시황릉 주변에서 발견된 병마용은 실물 크기에 가까운 병사와 말 조각으로 유명합니다.",
+            "진시황릉 병마용",
+        ),
+        (
+            "차를 마시는 문화는 중국에서 오랜 역사와 다양한 지역 전통을 가지고 있습니다.",
+            "중국 차 문화",
+        ),
+    ];
+    for (answer, key) in cases {
+        assert!(contains_answer_key(answer, key), "key={key:?}, answer={answer:?}");
+    }
+    assert!(!contains_answer_key("일본은 지진 활동이 활발합니다.", "일본 지진"));
 }
 
 #[test]
