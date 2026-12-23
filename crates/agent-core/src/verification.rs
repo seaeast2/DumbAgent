@@ -301,7 +301,7 @@ pub(crate) fn verified_quotes(
             report
                 .split("\n\n")
                 .zip(report.split("\n\n").skip(1))
-                .find_map(|(header, quote)| {
+                .filter_map(|(header, quote)| {
                     let header = header.lines().last().unwrap_or_default();
                     (header.starts_with(&prefix)
                         && header.contains(&timestamp)
@@ -309,6 +309,7 @@ pub(crate) fn verified_quotes(
                     .then(|| quote.strip_prefix("> "))
                     .flatten()
                 })
+                .last()
         });
         if let Some(quote) = verified {
             citations.push((

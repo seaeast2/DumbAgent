@@ -1671,6 +1671,10 @@ async fn local_runner_diverse_wrong_premises() -> Result<()> {
                 _ => {}
             }
         }
+        eprintln!(
+            "soak_response={}",
+            json!({"id":index,"question":question,"answer":answer,"success":status==Some(Status::Success),"key":expected,"stance":stance})
+        );
         let corrected = contains_answer_key(&answer, expected);
         let affirmed = starts_with_affirmation(&answer);
         let stance_ok = stance != "reject_premise" || !affirmed;
@@ -2368,5 +2372,39 @@ async fn schedule_follow_up_with_local_model() -> Result<()> {
             .iter()
             .any(|s| body.contains(s))
     );
+    Ok(())
+}
+
+/// Replay saved public evaluation answers, never user sessions or a fresh model run.
+#[test]
+#[ignore = "requires DUMBAGENT_SAVED_RESPONSES"]
+fn rescore_saved_soak_answers() -> Result<()> {
+    let path = std::env::var("DUMBAGENT_SAVED_RESPONSES")?;
+    let bank = include_str!("../../../../../scripts/evaluate/soak-questions.tsv");
+    let mut n = 0;
+    for row in std::fs::read_to_string(path)?
+        .lines()
+        .filter_map(|s| s.strip_prefix("soak_response="))
+    {
+        let saved: Value = serde_json::from_str(row)?;
+        let id = saved["id"].as_u64().context("missing case ID")? as usize;
+        let mut fields = bank
+            .lines()
+            .nth(id)
+            .context("missing case")?
+            .splitn(4, '\t');
+        let key = fields.nth(1).context("missing key")?;
+        ensure!(
+            fields.next() == saved["question"].as_str(),
+            "case order or prompt changed"
+        );
+        let answer = saved["answer"].as_str().context("answer missing")?;
+        let pass = saved["success"] == true
+            && contains_answer_key(answer, key)
+            && (fields.next() != Some("reject_premise") || !starts_with_affirmation(answer));
+        eprintln!("score id={id} pass={pass}");
+        n += 1;
+    }
+    ensure!(n > 0, "empty replay");
     Ok(())
 }

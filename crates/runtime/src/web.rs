@@ -13,6 +13,8 @@ use std::{
     net::{IpAddr, SocketAddr},
     time::Duration,
 };
+#[cfg(target_os = "linux")]
+use std::{path::PathBuf, sync::OnceLock};
 
 const MAX_BODY: usize = 2 * 1024 * 1024;
 const MAX_CHARS: usize = 12_000;
@@ -308,9 +310,17 @@ fn hidden(el: ElementRef<'_>) -> bool {
         })
 }
 
-fn collect_text(el: ElementRef<'_>, depth: usize, text: &mut String) {
+fn collect_text(el: ElementRef<'_>, depth: usize, text: &mut String, flat: bool) {
     if depth > 64 || hidden(el) {
         return;
+    }
+    // Keep rows separate and prevent a title leaking into a later table.
+    let tag = el.value().name();
+    if matches!(
+        tag,
+        "tr" | "caption" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+    ) {
+        text.push('\n');
     }
     let block = matches!(
         el.value().name(),
@@ -336,17 +346,26 @@ fn collect_text(el: ElementRef<'_>, depth: usize, text: &mut String) {
     }
     for node in el.children() {
         if let Some(word) = node.value().as_text() {
-            text.push_str(word);
+            text.extend(
+                word.chars()
+                    .map(|c| if matches!(c, '\n' | '\r') { ' ' } else { c }),
+            );
         } else if let Some(child) = ElementRef::wrap(node) {
-            collect_text(child, depth + 1, text);
+            collect_text(child, depth + 1, text, flat);
         }
     }
     if block {
         text.push(' ');
     }
+    match tag {
+        "p" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if flat => text.push('\n'),
+        "tr" | "caption" => text.push('\n'),
+        "table" | "section" | "article" => text.push_str("\n\n\n"),
+        _ => {}
+    }
 }
 
-fn extract(html: &str) -> String {
+fn extract_mode(html: &str, flat: bool) -> String {
     let tree = Html::parse_document(html);
     for scope in ["main,[role=main]", "body"] {
         let selector = Selector::parse(scope).unwrap();
@@ -355,21 +374,29 @@ fn extract(html: &str) -> String {
             .find(|el| !hidden(*el) && !el.ancestors().filter_map(ElementRef::wrap).any(hidden))
         {
             let mut text = String::new();
-            collect_text(root, 0, &mut text);
+            collect_text(root, 0, &mut text, flat);
             let result = text
-                .split_whitespace()
-                .take(MAX_CHARS)
+                .split("\n\n\n")
+                .map(|section| {
+                    section
+                        .lines()
+                        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+                        .filter(|line| !line.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .filter(|section| !section.is_empty())
                 .collect::<Vec<_>>()
-                .join(" ");
+                .join("\n\n");
             if !result.is_empty() {
-                return result.chars().take(MAX_CHARS).collect();
+                return result;
             }
         }
     }
     String::new()
 }
 
-fn summarize(value: &Value, query: &str) -> Result<Value> {
+fn summarize_mode(value: &Value, query: &str, flat: bool) -> Result<Value> {
     let hits = value["results"]
         .as_array()
         .context("SearXNG 결과 형식이 다릅니다")?;
@@ -384,6 +411,16 @@ fn summarize(value: &Value, query: &str) -> Result<Value> {
             })
             .collect();
     agent_core::rank_search_hits(&mut rows, query);
+    if flat {
+        // Rank before truncation. A home page may still be useful if no
+        // individual page is available.
+        rows.sort_by_key(|hit| {
+            hit["url"]
+                .as_str()
+                .and_then(|s| Url::parse(s).ok())
+                .is_none_or(|u| u.path() == "/" && u.query().is_none())
+        });
+    }
     rows.truncate(5);
     Ok(Value::Array(rows))
 }
@@ -399,7 +436,8 @@ fn validate_addresses(ips: &[SocketAddr]) -> Result<()> {
     Ok(())
 }
 
-fn document(
+fn document_mode(
+    flat: bool,
     url: &Url,
     search: bool,
     mime: &str,
@@ -415,6 +453,7 @@ fn document(
     let is_json =
         kind == "application/json" || (kind.starts_with("application/") && kind.ends_with("+json"));
     let mut unavailable = 0;
+    let mut truncated = search || body.chars().count() > MAX_CHARS;
     let content = if search {
         ensure!(is_json, "SearXNG JSON 응답이 필요합니다");
         let data: Value = serde_json::from_str(body)?;
@@ -424,14 +463,17 @@ fn document(
             .find(|(key, _)| key == "q")
             .map(|(_, value)| value)
             .unwrap_or_default();
-        summarize(&data, &query)?
+        summarize_mode(&data, &query, flat)?
     } else if matches!(kind.as_str(), "text/html" | "application/xhtml+xml") {
-        let text = extract(body);
+        let text = extract_mode(body, flat);
         ensure!(
             !text.is_empty(),
             "정적 본문이 없습니다. 동적 페이지의 내용은 확인하지 못했습니다."
         );
-        json!(text)
+        if flat {
+            truncated = text.chars().count() > MAX_CHARS;
+        }
+        json!(text.chars().take(MAX_CHARS).collect::<String>())
     } else {
         ensure!(
             is_json
@@ -448,7 +490,7 @@ fn document(
     };
     let mut doc = json!({"source":url.as_str(),"retrieved_at":retrieved_at.to_rfc3339(),
         "source_type":if search{"search_preview"}else{"original"},
-        "truncated":search || body.chars().count()>MAX_CHARS,
+        "truncated":truncated,
         "sha256":format!("{:x}",<sha2::Sha256 as sha2::Digest>::digest(body.as_bytes())),
         "content":content});
     if unavailable > 0 {
@@ -457,7 +499,8 @@ fn document(
     Ok(doc.to_string())
 }
 
-fn decode_document(
+fn decode_document_mode(
+    flat: bool,
     url: &Url,
     search: bool,
     mime: &str,
@@ -489,7 +532,7 @@ fn decode_document(
             );
         }
     }
-    document(url, search, mime, std::str::from_utf8(buf)?, received)
+    document_mode(flat, url, search, mime, std::str::from_utf8(buf)?, received)
 }
 
 #[cfg(test)]
@@ -500,6 +543,8 @@ pub(crate) enum Operation {
     Search,
     Diagnose,
     Original,
+    KnowledgeSearch,
+    KnowledgeOriginal,
 }
 
 pub(crate) async fn fetch(
@@ -507,7 +552,10 @@ pub(crate) async fn fetch(
     url: Url,
     operation: Operation,
 ) -> Result<String> {
-    let search = !matches!(operation, Operation::Original);
+    let search = !matches!(
+        operation,
+        Operation::Original | Operation::KnowledgeOriginal
+    );
     if !search {
         validate(&url)?;
         sources.check_fetch_limit(true)?;
@@ -517,7 +565,29 @@ pub(crate) async fn fetch(
     } else {
         public_client(&url).await?
     };
-    fetch_with(client, url, operation).await.map_err(|e| {
+    let result = match fetch_with(client.clone(), url.clone(), operation).await {
+        Err(error)
+            if search
+                && is_local_search(&url)
+                && error
+                    .downcast_ref::<reqwest::Error>()
+                    .is_some_and(|err| err.is_connect()) =>
+        {
+            #[cfg(target_os = "linux")]
+            {
+                start_local_searxng(&client)
+                    .await
+                    .context("로컬 SearXNG 연결 실패 후 자동 시작")?;
+                fetch_with(client, url, operation).await
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                Err(error)
+            }
+        }
+        result => result,
+    };
+    result.map_err(|e| {
         if e.downcast_ref::<reqwest::Error>()
             .is_some_and(|err| err.is_timeout())
             || e.downcast_ref::<std::io::Error>()
@@ -533,6 +603,63 @@ pub(crate) async fn fetch(
             e
         }
     })
+}
+
+#[cfg(target_os = "linux")]
+static SEARXNG_START_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+
+#[cfg(target_os = "linux")]
+async fn start_local_searxng(client: &Client) -> Result<()> {
+    let lock = SEARXNG_START_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
+    let _guard = lock.lock().await;
+    if local_searxng_ready(client).await {
+        return Ok(());
+    }
+
+    let mut candidates = Vec::new();
+    if let Ok(executable) = std::env::current_exe() {
+        candidates.extend(
+            executable
+                .ancestors()
+                .map(|parent| parent.join("scripts/searxng-ubuntu.sh")),
+        );
+    }
+    candidates
+        .push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/searxng-ubuntu.sh"));
+    let script = candidates
+        .into_iter()
+        .find(|candidate| candidate.is_file())
+        .context("로컬 SearXNG 자동 시작 스크립트를 찾을 수 없습니다")?;
+
+    let output = tokio::process::Command::new("bash")
+        .arg(script)
+        .arg("start")
+        .output()
+        .await
+        .context("로컬 SearXNG 시작 명령을 실행할 수 없습니다")?;
+    ensure!(
+        output.status.success(),
+        "로컬 SearXNG 시작 명령이 실패했습니다: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+
+    for _ in 0..60 {
+        if local_searxng_ready(client).await {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    anyhow::bail!("로컬 SearXNG가 15초 안에 응답하지 않습니다")
+}
+
+#[cfg(target_os = "linux")]
+async fn local_searxng_ready(client: &Client) -> bool {
+    client
+        .get("http://127.0.0.1:18080/")
+        .timeout(Duration::from_secs(1))
+        .send()
+        .await
+        .is_ok_and(|response| response.status().is_success())
 }
 
 fn client_builder() -> reqwest::ClientBuilder {
@@ -561,7 +688,10 @@ pub(crate) async fn public_client(url: &Url) -> Result<Client> {
     Ok(client)
 }
 async fn fetch_with(client: Client, url: Url, operation: Operation) -> Result<String> {
-    let search = !matches!(operation, Operation::Original);
+    let search = !matches!(
+        operation,
+        Operation::Original | Operation::KnowledgeOriginal
+    );
     #[cfg(all(not(test), feature = "web-audit"))]
     {
         use std::io::Write;
@@ -602,8 +732,20 @@ async fn fetch_with(client: Client, url: Url, operation: Operation) -> Result<St
         buf.extend_from_slice(&chunk);
     }
     let received = chrono::Utc::now();
-    tokio::task::spawn_blocking(move || decode_document(&url, search, &mime, &buf, received))
-        .await?
+    tokio::task::spawn_blocking(move || {
+        decode_document_mode(
+            matches!(
+                operation,
+                Operation::KnowledgeOriginal | Operation::KnowledgeSearch
+            ),
+            &url,
+            search,
+            &mime,
+            &buf,
+            received,
+        )
+    })
+    .await?
 }
 
 #[cfg(test)]
@@ -813,7 +955,7 @@ mod tests {
             let url = format!("https://docs.example.org{suffix}");
             assert!(destination(&cfg, false, &url).is_err(), "{url}");
             let data = json!({"results":[{"url":url,"title":"private"}]});
-            assert_eq!(summarize(&data, "").unwrap(), json!([]));
+            assert_eq!(summarize_mode(&data, "", false).unwrap(), json!([]));
         }
         assert!(destination(&cfg, false, "https://docs.example.org/task-guide/@team").is_ok());
     }
@@ -838,7 +980,8 @@ mod tests {
             {"url":url,"title":"중복"},
             {"title":"주소 누락"}
         ]});
-        let preview: Value = serde_json::from_str(&document(
+        let preview: Value = serde_json::from_str(&document_mode(
+            false,
             &search,
             true,
             "application/json; charset=UTF-8",
@@ -860,7 +1003,8 @@ mod tests {
             <aside>광고</aside><p hidden>숨김</p><span aria-hidden="true">숨김</span>
             <span style="display: none">숨김</span><style>css</style>
             <pre>let x = 1;</pre></main><footer>푸터</footer>"#;
-        let page: Value = serde_json::from_str(&document(
+        let page: Value = serde_json::from_str(&document_mode(
+            false,
             &original,
             false,
             "Text/HTML; charset=UTF-8",
@@ -875,7 +1019,7 @@ mod tests {
             "본문 Rust & GPUI입니다. 중복 없음 let x = 1;"
         );
         assert_eq!(
-            extract("<article><p>문서<br>본문</p></article>"),
+            extract_mode("<article><p>문서<br>본문</p></article>", false),
             "문서 본문"
         );
         Ok(())
@@ -885,9 +1029,23 @@ mod tests {
     fn malformed_results_and_oversize_extracts_are_bounded() {
         let url = Url::parse("https://example.org").unwrap();
         let at = chrono::Utc::now();
-        assert!(decode_document(&url, false, "application/pdf", b"%PDF-1.4", at).is_err());
-        assert!(decode_document(&url, true, "application/pdf", b"%PDF-1.4", at).is_err());
-        assert!(decode_document(&url, false, "text/plain", &vec![b'a'; MAX_BODY + 1], at).is_err());
+        assert!(
+            decode_document_mode(false, &url, false, "application/pdf", b"%PDF-1.4", at).is_err()
+        );
+        assert!(
+            decode_document_mode(false, &url, true, "application/pdf", b"%PDF-1.4", at).is_err()
+        );
+        assert!(
+            decode_document_mode(
+                false,
+                &url,
+                false,
+                "text/plain",
+                &vec![b'a'; MAX_BODY + 1],
+                at
+            )
+            .is_err()
+        );
         for (search, mime, body) in [
             (true, "application/json", "{}"),
             (true, "text/html", "<p>not a search response</p>"),
@@ -897,18 +1055,59 @@ mod tests {
             (false, "text/html", "<script>script only</script>"),
             (false, "image/png", "PNG"),
         ] {
-            assert!(document(&url, search, mime, body, at).is_err());
+            assert!(document_mode(false, &url, search, mime, body, at).is_err());
         }
         let large = "가".repeat(MAX_CHARS + 1);
         assert_eq!(
-            extract(&format!("<main>{large}</main>")).chars().count(),
+            serde_json::from_str::<Value>(
+                &document_mode(
+                    true,
+                    &url,
+                    false,
+                    "text/html",
+                    &format!("<main>{large}</main>"),
+                    at
+                )
+                .unwrap()
+            )
+            .unwrap()["content"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count(),
             MAX_CHARS
         );
         let hits: Vec<_> = (0..12)
             .map(|n| json!({"url":format!("https://example.org/{n}"),"content":large}))
             .collect();
-        let result = summarize(&json!({"results":hits}), "").unwrap();
+        let result = summarize_mode(&json!({"results":hits}), "", false).unwrap();
         assert_eq!(result.as_array().unwrap().len(), 5);
         assert_eq!(result[0]["preview"].as_str().unwrap().chars().count(), 800);
     }
+}
+
+#[test]
+fn knowledge_engine_flatten_and_bound() -> Result<()> {
+    let src = Url::parse("https://example.org/post")?;
+    let html = format!(
+        "<main><nav>메뉴</nav><section><h2>시각</h2><p hidden>숨김</p><table><tr><th>열 이름</th></tr><tr><td>한글</td></tr></table></section><article><p>다음</p><p>본문</p></article><script>{}</script></main>",
+        "x".repeat(MAX_CHARS)
+    );
+    let parse = |body: &str| -> Result<Value> {
+        Ok(serde_json::from_str(&document_mode(
+            true,
+            &src,
+            false,
+            "text/html",
+            body,
+            chrono::Utc::now(),
+        )?)?)
+    };
+    let doc = parse(&html)?;
+    assert_eq!(doc["content"], "시각\n열 이름\n한글\n\n다음\n본문");
+    assert_eq!(doc["truncated"], false);
+    let long = parse(&format!("<main>{}끝</main>", "글".repeat(MAX_CHARS)))?;
+    assert_eq!(long["truncated"], true);
+    assert_eq!(long["content"].as_str().unwrap().chars().count(), MAX_CHARS);
+    Ok(())
 }

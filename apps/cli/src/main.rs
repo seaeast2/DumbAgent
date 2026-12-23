@@ -39,6 +39,9 @@ struct Options {
     /// Enable experimental tool recovery for this conversation or command.
     #[arg(long, global = true)]
     agent_loop: bool,
+    /// Enable experimental passage retrieval for read-only fact questions.
+    #[arg(long, global = true)]
+    knowledge_engine: bool,
     #[arg(long, global = true)]
     json: bool,
     /// Show plain chat as it arrives. Process output is marked separately on stderr.
@@ -536,7 +539,8 @@ async fn run(opts: Options) -> Result<u8> {
         return data::run(action);
     }
     let mut config = Config::load()?;
-    if opts.agent_loop
+    if opts.knowledge_engine { config.knowledge_engine = true; }
+    if (opts.agent_loop || opts.knowledge_engine)
         && matches!(
             &opts.action,
             Command::Chat | Command::Exec { .. } | Command::Resume { .. }

@@ -97,7 +97,7 @@ impl ToolSpec {
             "simulate_delivery" => object(&["id"], json!({"id":text(1,120)})),
             "research_report" => object(
                 &["claims"],
-                json!({"claims":list(1,30,object(&["source","quote"],json!({"source":text(1,64),"quote":text(1,800),"conflict":{"type":"boolean"}})))}),
+                json!({"claims":list(1,30,object(&["source","quote"],json!({"source":text(1,64),"quote":text(1,800),"start":integer(0,2*1024*1024),"conflict":{"type":"boolean"}})))}),
             ),
             "save_draft" => object(
                 &["id", "status"],

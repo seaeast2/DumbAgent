@@ -32,8 +32,15 @@ pub struct ModelInfo {
     pub backend: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecisionFormat {
+    Knowledge,
+    Replan,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ModelRequest {
+    pub decision: Option<DecisionFormat>,
     pub session_id: Option<String>,
     pub delta: Option<mpsc::Sender<String>>,
     pub tools: Vec<ToolSpec>,
@@ -139,6 +146,15 @@ pub trait ToolExecutor: Send + Sync {
     /// Validation and preview only. Must not have observable side effects.
     async fn prepare(&self, call: &ToolCall) -> Result<Prepared>;
     async fn execute(&self, action: Prepared, cancel: CancellationToken) -> Result<ToolResult>;
+    /// The same authorized calls, with section-preserving extraction for research.
+    async fn execute_knowledge(
+        &self,
+        action: Prepared,
+        cancel: CancellationToken,
+        output: mpsc::Sender<String>,
+    ) -> Result<ToolResult> {
+        self.execute_stream(action, cancel, output).await
+    }
     async fn execute_stream(
         &self,
         action: Prepared,

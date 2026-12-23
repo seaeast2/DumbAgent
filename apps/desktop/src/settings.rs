@@ -19,6 +19,7 @@ pub struct Settings {
     web: bool,
     auto_web: bool,
     agent_loop: bool,
+    knowledge_engine: bool,
     rich_content: bool,
     search: Entity<Input>,
 }
@@ -70,6 +71,7 @@ impl Settings {
             web: config.web,
             auto_web: config.desktop_auto_web,
             agent_loop: config.agent_loop,
+            knowledge_engine: config.knowledge_engine,
             rich_content: config.rich_content,
             search: field(
                 config.search_endpoint.clone().unwrap_or_default(),
@@ -92,6 +94,7 @@ impl Settings {
         config.web = self.web;
         config.desktop_auto_web = self.web && self.auto_web;
         config.agent_loop = self.agent_loop;
+        config.knowledge_engine = self.knowledge_engine;
         config.rich_content = self.rich_content;
         config.search_endpoint = optional(text(&self.search));
         config
@@ -335,6 +338,24 @@ impl Desktop {
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(setup) = &mut this.setup {
                                 setup.agent_loop = !setup.agent_loop;
+                                if !setup.agent_loop { setup.knowledge_engine = false; }
+                            }
+                            cx.notify();
+                        })),
+                ),
+            )
+            .child(
+                row().justify_between().child(
+                    column().gap(px(4.)).child("지식 조사 엔진 · 실험 기능")
+                        .child(label("조회 모드에서 원문 구절을 검색합니다. Agent Loop가 필요합니다.")),
+                ).child(
+                    button("knowledge-engine", if setup.knowledge_engine { "켜짐" } else { "꺼짐" })
+                        .bg(rgb(if setup.knowledge_engine { TINT } else { CONTROL }))
+                        .text_color(rgb(if setup.knowledge_engine { MINT } else { SUB }))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(setup) = &mut this.setup {
+                                setup.knowledge_engine = !setup.knowledge_engine;
+                                if setup.knowledge_engine { setup.agent_loop = true; }
                             }
                             cx.notify();
                         })),

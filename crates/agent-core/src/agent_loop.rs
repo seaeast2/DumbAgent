@@ -145,12 +145,100 @@ pub(crate) fn requires_evidence(task: &str) -> bool {
             "내일",
             "지금",
             "어제",
+            "검색해",
+            "검색해서",
+            "찾아봐",
+            "검색해줘",
+            "웹검색",
+            "searchtheweb",
+            "순위",
+            "주차",
+            "1위",
+            "날짜",
+            "몇월",
+            "며칠",
+            "몇일",
+            "예보",
+            "뉴스",
+            "주가",
+            "가격",
+            "환율",
+            "대통령",
+            "최근",
+            "의학",
+            "의료",
+            "약물",
+            "복용",
+            "진단",
+            "치료",
+            "안전",
+            "위험",
+            "법률",
+            "법적",
+            "세금",
+            "금융",
+            "투자",
+            "대출",
+            "보험",
+            "medical",
+            "health",
+            "legal",
+            "safety",
+            "finance",
+            "price",
+            "ranking",
             "today",
             "tomorrow",
             "yesterday",
         ]
         .iter()
         .any(|p| flat.contains(p))
+}
+
+// Only a small, stable, non-personal fact can bypass web verification.
+pub(crate) fn direct_fact(task: &str, answer: &str) -> bool {
+    let flat = normalize(task).replace(' ', "");
+    !requires_evidence(task)
+        && !search_forbidden(task)
+        && !flat.chars().any(|c| c.is_numeric())
+        && [
+            "수도는",
+            "수도가",
+            "수도를",
+            "수도어디",
+            "capitalof",
+            "대륙에",
+            "화학기호",
+            "행성의이름",
+        ]
+        .iter()
+        .any(|s| flat.contains(s))
+        && ![
+            "미확인",
+            "모르겠",
+            "불확실",
+            "://",
+            "](",
+            "www.",
+            "출처",
+            "조회 시각",
+        ]
+        .iter()
+        .any(|s| answer.contains(s))
+        && !answer.trim().is_empty()
+        && !sensitive(task)
+        && !sensitive(answer)
+}
+
+// Suppress a looping suffix before it can become another network request.
+pub(crate) fn repeated_phrase(query: &str) -> bool {
+    let chars: Vec<_> = normalize(query).replace(' ', "").chars().rev().collect();
+    (1..=chars.len() / 4).any(|n| {
+        chars[..4 * n]
+            .chunks_exact(n)
+            .all(|part| part == &chars[..n])
+            && !chars[..n].iter().all(char::is_ascii_digit)
+    })
 }
 
 pub(crate) fn count(items: &[Value], name: &str) -> usize {
@@ -254,7 +342,8 @@ impl State {
             system: system.into(),
             user: json!({"task":task,"tried":tried,"reason":reason}).to_string(),
             json: true,
-            max_tokens: 96,
+            max_tokens: 128,
+            decision: Some(crate::DecisionFormat::Replan),
             ..Default::default()
         }
     }
@@ -275,6 +364,14 @@ impl State {
         }
         ensure!(reply.finish_reason == "stop", "재계획 응답이 잘렸습니다");
         let d: Decision = serde_json::from_str(&reply.text)?;
+        if can_search {
+            let obj: Value = serde_json::from_str(&reply.text)?;
+            ensure!(
+                obj.as_object().is_some_and(|m| m.len() == 1)
+                    && (d.query.is_some() || d.stop == Some(true)),
+                "재검색 형식 오류"
+            );
+        }
         if can_search && let Some(q) = d.query {
             let query = q.trim();
             ensure!(
@@ -282,15 +379,17 @@ impl State {
                     && d.answer.is_none()
                     && d.topic.is_none()
                     && !query.is_empty()
-                    && query.len() <= 512
+                    && query.len() <= 192
+                    && !repeated_phrase(query)
+                    && !query.chars().any(char::is_control)
                     && !sensitive(query),
                 "재검색 형식 오류"
             );
             if !items.iter().any(|o| {
                 o["name"] == "web_search"
-                    && o["args"]["query"]
-                        .as_str()
-                        .is_some_and(|old| normalize(old) == normalize(query))
+                    && o["args"]["query"].as_str().is_some_and(|old| {
+                        normalize(old).replace(' ', "") == normalize(query).replace(' ', "")
+                    })
             }) {
                 let name = "web_search".to_owned();
                 let args = json!({"query":query});
@@ -355,4 +454,47 @@ fn reserve_last_decision_without_extending_limit() {
     assert!(state.last_decision());
     state.charge_decision().unwrap();
     assert!(state.charge_decision().unwrap_err().is::<Budget>());
+}
+
+#[test]
+fn replan_requires_a_single_public_decision() {
+    for text in [
+        r#"{"stop":true,"query":"x"}"#,
+        r#"{"query":" "}"#,
+        r#"{"query":"x","topic":null}"#,
+        r#"{"stop":false}"#,
+        r#"{"query":"password=abc"}"#,
+        r#"{"query":"날씨 날씨 날씨 날씨"}"#,
+    ] {
+        assert!(
+            State::new(true)
+                .decide(
+                    &ModelReply {
+                        text: text.into(),
+                        finish_reason: "stop".into(),
+                        ..Default::default()
+                    },
+                    &[],
+                    true
+                )
+                .is_err()
+        );
+    }
+}
+#[test]
+fn model_cannot_override_evidence_policy() {
+    assert!(direct_fact("프랑스의 수도는 어디야?", "파리입니다."));
+    for question in [
+        "프랑스의 수도는? 출처 필수",
+        "프랑스의 수도는 현재 안전해?",
+        "프랑스 수도의 투자 위험",
+        "오늘 프랑스 수도의 날씨",
+        "프랑스 수도의 주차별 순위",
+    ] {
+        assert!(!direct_fact(question, "파리입니다."));
+    }
+    assert!(!direct_fact(
+        "프랑스의 수도는?",
+        "[파리](https://example.org)"
+    ));
 }

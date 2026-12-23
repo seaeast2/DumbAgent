@@ -383,3 +383,31 @@ async fn thinking_is_negotiated_and_bounded_before_each_request() {
         );
     }
 }
+
+#[tokio::test]
+async fn decision_grammar_requires_an_advertised_text_model() {
+    use agent_core::DecisionFormat::{Knowledge, Replan};
+    let mock = Mock::new().await;
+    let mut runner = mock.connect().await;
+    for (supported, kind, expected) in [
+        (false, Knowledge, "json_object"),
+        (true, Knowledge, "knowledge_v1"),
+        (true, Replan, "replan_v1"),
+    ] {
+        runner
+            .models
+            .iter_mut()
+            .find(|m| m.id == "local")
+            .unwrap()
+            .decision_v1 = supported;
+        let mut req = request();
+        req.decision = Some(kind);
+        let (reply, bytes) = tokio::join!(
+            runner.generate(req, CancellationToken::new()),
+            mock.reply(CHAT, 200, completion(r#"{"knowledge":false}"#, "stop"))
+        );
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["response_format"]["type"], expected);
+        assert_eq!(reply.unwrap().stats.unwrap()["decision_format"], expected);
+    }
+}

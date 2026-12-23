@@ -265,6 +265,23 @@ impl Runner {
             body["stream_options"] = json!({"include_usage":true});
             body["parallel_tool_calls"] = json!(false);
         }
+        let decision_format = request.decision.map(|kind| {
+            if !self
+                .models
+                .iter()
+                .any(|m| m.id == self.info.id && m.role == "text" && m.decision_v1)
+            {
+                return "json_object";
+            }
+            match kind {
+                agent_core::DecisionFormat::Knowledge => "knowledge_v1",
+                agent_core::DecisionFormat::Replan => "replan_v1",
+            }
+        });
+        ensure!(
+            decision_format.is_none() || (request.json && request.tools.is_empty()),
+            "invalid decision request"
+        );
         if native || (action && self.features.structured_output) {
             body["response_format"] = json!({"type":"agent_action_v1","names":request.tools.iter().map(|t|&t.name).collect::<Vec<_>>()});
             if native {
@@ -274,7 +291,7 @@ impl Runner {
                 }})).collect::<Vec<_>>());
             }
         } else if request.json {
-            body["response_format"] = json!({"type":"json_object"});
+            body["response_format"] = json!({"type":decision_format.unwrap_or("json_object")});
         }
         if self.features.prefix_cache
             && let Some(session) = request.session_id.as_deref().filter(|s| {
@@ -361,13 +378,17 @@ impl Runner {
                 "invalid_json_output 완전한 JSON 객체가 필요합니다"
             );
         }
+        let mut measurements = stats(&completion.dr_metrics);
+        if let Some(format) = decision_format {
+            measurements.get_or_insert_with(|| json!({}))["decision_format"] = json!(format);
+        }
         Ok(ModelReply {
             text,
             finish_reason,
             prompt_tokens: completion.usage.prompt_tokens,
             completion_tokens: completion.usage.completion_tokens,
             queue_ms: 0,
-            stats: stats(&completion.dr_metrics),
+            stats: measurements,
         })
     }
 }

@@ -61,6 +61,8 @@ pub struct Config {
     pub desktop_auto_web: bool,
     pub agent_loop: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub knowledge_engine: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub rich_content: bool,
     pub web_cache_days: u16,
     pub search_endpoint: Option<String>,
@@ -100,6 +102,7 @@ impl Default for Config {
             web: false,
             desktop_auto_web: false,
             agent_loop: false,
+            knowledge_engine: false,
             rich_content: false,
             web_cache_days: 0,
             search_endpoint: None,
@@ -390,11 +393,12 @@ impl Runtime {
         } else {
             self.prepare_agent(&prompt, mode).await?
         };
-        agent.start_presented(
+        agent.start_with_knowledge(
             session,
             prompt,
             mode,
             self.config.agent_loop,
+            self.config.knowledge_engine,
             agent_core::DisplayOptions {
                 enabled: self.config.rich_content,
                 photos,

@@ -252,7 +252,12 @@ fn detail(event: &Event, recheck: bool) -> String {
                         text.push_str(&format!("\n\n{label}\n{}", items.join("\n")));
                     }
                 }
-                if result.checks.is_empty() {
+                if result.checks.is_empty()
+                    && result
+                        .contract
+                        .as_ref()
+                        .is_some_and(|c| c.verify || c.reproduce || c.regression)
+                {
                     text.push_str("\n\n검사 실행 기록 없음");
                 }
                 for check in &result.checks {
@@ -528,7 +533,30 @@ impl Desktop {
                 {
                     div().child(summary)
                 } else if matches!(event.data, EventData::AnswerReady { .. }) {
-                    markdown::render(seq, &panels::plain(text), cx)
+                    // A verified card already provides the URL and timestamp.
+                    // Keep the full receipt in expanded history and clipboard.
+                    let visible = if !expanded
+                        && self.config.rich_content
+                        && let EventData::AnswerReady {
+                            presentation: Some(p),
+                            ..
+                        } = &event.data
+                        && let Some((answer, receipt)) = text.rsplit_once("\n\n확인한 원문\n\n")
+                        && let Some((cites, log)) = receipt.split_once("\n\n웹 요청 기록\n")
+                        && !cites.is_empty()
+                        && cites.lines().all(|line| {
+                            p.sources.iter().any(|s| {
+                                s.verified && line == format!("- <{}> · 조회 {}", s.url, s.at)
+                            })
+                        })
+                        && log.lines().all(|l| {
+                            l.starts_with("검색 요약 · ") || l.starts_with("열어 본 원문 · ")
+                        }) {
+                        answer
+                    } else {
+                        text
+                    };
+                    markdown::render(seq, &panels::plain(visible), cx)
                 } else {
                     div().child(text.to_owned())
                 };

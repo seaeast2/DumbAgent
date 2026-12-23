@@ -113,6 +113,8 @@ pub struct RunnerModel {
     pub resident: bool,
     #[serde(default)]
     pub thinking_tokens: usize,
+    #[serde(default)]
+    pub decision_v1: bool,
 }
 
 pub struct Runner {

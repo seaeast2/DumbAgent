@@ -409,6 +409,11 @@ impl Desktop {
                         row()
                             .child(label(state).text_color(rgb(color)))
                             .child(label(domain.to_owned()).flex_1().truncate())
+                            .when(source.verified && self.config.knowledge_engine && url.scheme() == "https", |row| {
+                                let link = address.clone();
+                                row.child(button(("open-source", seq as usize * 10 + i), "원문 열기")
+                                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&link))))
+                            })
                             .child(
                                 button(("copy-source", seq as usize * 10 + i), "주소 복사")
                                     .on_click(cx.listener(move |this, _, _, cx| {

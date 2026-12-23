@@ -24,17 +24,31 @@ const QUERIES: [(&str, &str, &[&str]); 3] = [
 #[tokio::test]
 #[ignore = "requires a live SearXNG endpoint, public web access, local model and Runner"]
 async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
+    evaluate(false).await
+}
+
+#[tokio::test]
+#[ignore = "real SearXNG and local GGUF, natural questions with no search hints"]
+async fn knowledge_readonly_live() -> Result<()> {
+    evaluate(true).await
+}
+
+async fn evaluate(natural: bool) -> Result<()> {
     let required = |name| std::env::var(name).with_context(|| format!("Set {name}"));
     let runner = RunnerConfig {
         exe: required("DUMBAGENT_WEB_TEST_RUNNER")?.into(),
         config: required("DUMBAGENT_WEB_TEST_CONFIG")?.into(),
         model: Some(required("DUMBAGENT_WEB_TEST_MODEL")?),
         endpoint: std::env::var("DUMBAGENT_WEB_TEST_ENDPOINT").ok(),
-        features: dumbagent_runner::Features {
-            structured_output: true,
-            native_tools: true,
-            prefix_cache: true,
-            ..Default::default()
+        features: if natural {
+            Default::default()
+        } else {
+            dumbagent_runner::Features {
+                structured_output: true,
+                native_tools: true,
+                prefix_cache: true,
+                ..Default::default()
+            }
         },
         ..Default::default()
     };
@@ -49,6 +63,10 @@ async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
     config.workspace = workspace;
     config.data_dir = temp.path().join("data");
     config.web = true;
+    config.agent_loop = natural;
+    config.knowledge_engine = natural && std::env::var_os("DUMBAGENT_TEST_KNOWLEDGE").is_some();
+    config.desktop_auto_web = natural;
+    config.web_cache_days = 0;
     config.search_endpoint = Some(
         std::env::var("DUMBAGENT_WEB_TEST_SEARCH_ENDPOINT")
             .unwrap_or_else(|_| LOCAL_SEARXNG_ENDPOINT.to_owned()),
@@ -67,19 +85,41 @@ async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
         .clamp(1, QUERIES.len());
     let mut passed = 0;
 
+    let mut session = None;
     for step in 0..batch {
         let (query, question, expected_facts) = QUERIES[(offset + step) % QUERIES.len()];
-        let prompt = format!(
-            "실제 웹에서 다음 공개 검색어를 검색해: '{query}'. 질문: {question}. 검색 후보 요약만으로 답하지 말고 외부 원문을 직접 가져와 확인해. 가져온 원문이 질문에 필요한 사실을 직접 뒷받침하지 않으면 그 원문을 답 근거로 쓰지 말고, 검색 결과에서 질문과 정확히 맞는 원문을 더 찾아. 확인된 사실만 짧게 답하고 원문 링크와 조회 시각을 표시해."
-        );
-        eprintln!("live case={} query={query:?}", (offset + step) % QUERIES.len() + 1);
-        let mut handle = runtime.start(None, prompt, Mode::Edit).await?;
+        let case = (offset + step) % QUERIES.len();
+        let prompt = if natural {
+            [
+                "1983년 3월 1주차 빌보드 1위곡을 알려줘.",
+                "아폴로 11호의 달 착륙 날짜를 출처와 함께 알려줘.",
+                "일본의 도도부현은 모두 몇 개인지 출처와 함께 알려줘.",
+            ][case]
+                .to_string()
+        } else {
+            format!(
+                "실제 웹에서 다음 공개 검색어를 검색해: '{query}'. 질문: {question}. 검색 후보 요약만으로 답하지 말고 외부 원문을 직접 가져와 확인해. 가져온 원문이 질문에 필요한 사실을 직접 뒷받침하지 않으면 그 원문을 답 근거로 쓰지 말고, 검색 결과에서 질문과 정확히 맞는 원문을 더 찾아. 확인된 사실만 짧게 답하고 원문 링크와 조회 시각을 표시해."
+            )
+        };
+        eprintln!("live case={} natural={natural}", case + 1);
+        let start = std::time::Instant::now();
+        let mut handle = runtime
+            .start(
+                session.take(),
+                prompt,
+                if natural { Mode::ReadOnly } else { Mode::Edit },
+            )
+            .await?;
+        if natural {
+            session = Some(handle.session_id.clone());
+        }
         let mut calls = Vec::new();
         let mut approvals = 0usize;
         let mut denied = 0usize;
         let mut original_url = None::<String>;
         let mut retrieved_at = None::<String>;
         let mut report_verified = false;
+        let mut quotes = String::new();
         let mut answer = None::<String>;
         let mut status = None;
 
@@ -103,7 +143,17 @@ async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
                     }
                     handle.control.approve(approval_id, allowed);
                 }
+                EventData::Note { text } => eprintln!("stage {text}"),
                 EventData::ToolStarted { call, .. } => calls.push(call.name),
+                EventData::ModelFinished {
+                    prompt_tokens,
+                    completion_tokens,
+                    elapsed_ms,
+                    finish_reason,
+                    ..
+                } => eprintln!(
+                    "live model input={prompt_tokens} output={completion_tokens} ms={elapsed_ms} finish={finish_reason}"
+                ),
                 EventData::ToolFinished { name, result, .. } if name == "web_search" => {
                     eprintln!(
                         "live search results={}",
@@ -114,21 +164,30 @@ async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
                     if name == "fetch_url" && result.success =>
                 {
                     let original: Value = serde_json::from_str(&result.output)?;
-                    let url = original["source"].as_str().context("original URL missing")?;
-                    ensure!(url.starts_with("https://"), "original source was not HTTPS: {url}");
+                    let url = original["source"]
+                        .as_str()
+                        .context("original URL missing")?;
+                    ensure!(
+                        url.starts_with("https://"),
+                        "original source was not HTTPS: {url}"
+                    );
                     ensure!(
                         !url.contains(".example") && !url.contains("127.0.0.1"),
                         "fetch did not reach a public web origin: {url}"
                     );
                     ensure!(
-                        original["content"].as_str().is_some_and(|content| !content.is_empty()),
+                        original["content"]
+                            .as_str()
+                            .is_some_and(|content| !content.is_empty()),
                         "fetched source has no original content: {url}"
                     );
                     let content = original["content"].as_str().unwrap_or_default();
                     for needle in [expected_facts[0], "March 5, 1983", "No. 1"] {
                         let nearby = content.find(needle).map(|start| {
                             let from = content.floor_char_boundary(start.saturating_sub(180));
-                            let to = content.floor_char_boundary((start + needle.len() + 180).min(content.len()));
+                            let to = content.floor_char_boundary(
+                                (start + needle.len() + 180).min(content.len()),
+                            );
                             content[from..to].to_owned()
                         });
                         eprintln!("live source needle={needle:?} context={nearby:?}");
@@ -137,10 +196,16 @@ async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
                     retrieved_at = original["retrieved_at"].as_str().map(str::to_owned);
                     eprintln!("live original fetched url={url}");
                 }
-                EventData::ToolFinished { name, result, .. }
-                    if name == "research_report" =>
-                {
-                    report_verified = result.success;
+                EventData::ToolFinished { name, result, .. } if name == "research_report" => {
+                    quotes = result
+                        .output
+                        .lines()
+                        .filter_map(|s| s.strip_prefix("> "))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    report_verified = result.success
+                        && result.output.contains(" · SHA-256 ")
+                        && result.output.contains("\n> ");
                     eprintln!(
                         "live original verification success={} report={}",
                         result.success,
@@ -149,7 +214,11 @@ async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
                 }
                 EventData::AnswerReady { text, .. } => answer = Some(text),
                 EventData::QuestionAsked { .. } => handle.control.cancel(),
-                EventData::TurnEnded { status: ended, message, .. } => {
+                EventData::TurnEnded {
+                    status: ended,
+                    message,
+                    ..
+                } => {
                     status = Some(ended);
                     if ended != Status::Success {
                         eprintln!("live case ended {ended:?}: {message}");
@@ -166,9 +235,21 @@ async fn local_runner_searches_and_fetches_real_web_sources() -> Result<()> {
         let time_cited = retrieved_at
             .as_deref()
             .is_some_and(|timestamp| answer.contains(timestamp));
-        let answer_has_expected_fact = expected_facts.iter().any(|fact| {
-            answer.to_lowercase().contains(&fact.to_lowercase())
-        });
+        let compact = |s: &str| s.to_lowercase().replace(char::is_whitespace, "");
+        let matches_fact = |text: &str| {
+            let flat = compact(text);
+            expected_facts
+                .iter()
+                .any(|fact| flat.contains(&compact(fact)))
+                && (!natural
+                    || case != 0
+                    || (flat.contains("3월5일")
+                        && (flat.contains("마이클잭슨") || flat.contains("michaeljackson"))))
+                && (!natural || case != 2 || flat.contains("47개"))
+        };
+        let body = answer.split("\n\n확인한 원문").next().unwrap_or_default();
+        let answer_has_expected_fact = matches_fact(body) && (!natural || matches_fact(&quotes));
+        eprintln!("live elapsed_ms={}", start.elapsed().as_millis());
         let passes = status == Some(Status::Success)
             && calls.iter().any(|call| call == "web_search")
             && calls.iter().any(|call| call == "fetch_url")

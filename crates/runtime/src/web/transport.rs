@@ -2,6 +2,7 @@
 //! address validation, request construction and response handling in the test.
 //! Tokio current-thread tests share probes with Agent's separately spawned turn.
 //! No scripted reply, missing probe or thread change can fall back to the network.
+mod knowledge_tests;
 mod loop_tests;
 mod model_tests;
 mod runner_tests;
@@ -412,7 +413,7 @@ async fn page_attempts_include_failures_but_not_cache_or_preflight_cancellation(
     assert!(tools.execute(before.clone(), cancelled).await.is_err());
 
     // A cached source costs no DNS, HTTP or page attempt, including offline.
-    let cached = super::document(
+    let cached = super::document_mode(false,
         &Url::parse(URL)?,
         false,
         "text/plain",

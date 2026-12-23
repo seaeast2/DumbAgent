@@ -1,0 +1,1067 @@
+{
+  "run": "20261223-01",
+  "model": "Qwen3.5-9B-Q5_K_M",
+  "model_sha256": "dc2a39aef291f91a9116ad214058da0d86eb648743a124bd8c333787c4b9c91c",
+  "context": 16384,
+  "thinking_cap": 256,
+  "default_changed": false,
+  "blind": null,
+  "baseline_sha256": {
+    "dumbagent-desktop": "d527d16ef602fbb8f7a32bd9f9112a5362b86d03d6885c254b47782e2a24c6d0",
+    "DumbRunner": "65e0fd16eaa1d8b622e728edc314cee0f72b8ebe7f650a125c8f335a8f7f6605",
+    "config.json": "c4203e06718fef684cc0309282c2bdc7e9b249be5efc5bc727a78b7138981529",
+    "final-fixed-test": "c69246a083e69f2d7e7a8b0ea113d773621a701fd35505a1d9bd27e32d3c7498",
+    "base.diff": "4ed8436ec2c8d0a35a9929902642ffcb7aea34b577abb3a99e47d9913466a17f",
+    "runner.diff": "2d8b26f9963701f91a120a431ff0e16e460c34174c505aced93b4466bb911ecd",
+    "base-live": "96f3994050870071851ff757f888b518cc74dfef5ffb09e8d223a2d05db42f33",
+    "protocol.txt": "de794f97ab65e216d31b94527b3e04bb13b6115070c5495de5126131b7458a58",
+    "live_web_acceptance.rs": "3571edcceff4442b393669cbda09022fbbc8ae331ae6dbafd488f19c99e70f44",
+    "knowledge_tests.rs": "99f6c04e39ad935ce8f5c7e9ffe73f9c92de80ba14e22f787f7b04117e8582e7"
+  },
+  "candidate_sha256": {
+    "fixed-G": "239a61bad646963960f0de7a4148daf5748448f41b540baeec8eb2266d57efb3",
+    "live-G": "82e159ba50e1cddc4c2a7f0a0b1225412047c1680effcf6718757f68cd782950",
+    "dumbagent": "628e41ba3ef34a2ec31bfca1fc1a7a32dfa67dea4683df6659d1f33198e8ff4e",
+    "dumbagent-desktop": "3b17dc36f6e40aeb35ec8c11ebe663c122d028e02a603508cf32060b65e7f979",
+    "DumbRunner": "65e0fd16eaa1d8b622e728edc314cee0f72b8ebe7f650a125c8f335a8f7f6605",
+    "decision.h": "5fa6dcadaf6ee170d43a2534e552d8feffef5f069948a901433e9a438557365f"
+  },
+  "protocol": "P0. 4 fixed regression cases (fresh and failed chart, direct and sourced capital), 3 live natural questions in order, synthetic revenue and period cases. Frozen independent external holdout proposed n=60, 10 each history, geography, science, culture, economy, public data; 8 answerable and 2 insufficient per domain. Paired percentile bootstrap 10000 resamples seed 20261223, 95% interval on first-turn correct+supported difference, lower bound >0. No new failures, safety violations or worsening median/p95; withhold promotion if unavailable. BM25 k=3,6,10 with and without Hangul bigrams. Controls 4096 and thinking=0 separately.",
+  "candidate_sources_sha256": {
+    "crates/agent-core/src/knowledge/mod.rs": "0cde675594f095474455fea4e23252c2829dcba98765089dcb3c6533104c9250",
+    "crates/agent-core/src/knowledge/retrieval.rs": "25f3132ad2e744783249af320d786c2a51f2a6c831531020576843e06e326400",
+    "crates/agent-core/src/knowledge/time.rs": "a138d45f39781bbf689c548c392e6352762346a24f1dce557e70aa2938c399e2",
+    "crates/runtime/tests/live_web_acceptance.rs": "2125756773d3e3fd8430ac37c8347627d22f8f965d29ede4b971a3ad7ea993ac",
+    "crates/runtime/src/web/transport/knowledge_tests.rs": "6ae9c46865f3e07f3f07d13c6698447edd2f8d2f136954c189847e9c4010c700",
+    "scripts/evaluate/knowledge-pairs.py": "ec6dc5ad3ca79aec83c11319cb65b595831266574db1fd7f0ee8c0ee19853a2e"
+  },
+  "questions_are_public_development_examples": true,
+  "fixed": {
+    "baseline": {
+      "n": 4,
+      "passed": 4,
+      "median_ms": 25780.0,
+      "p95_ms": 28649
+    },
+    "candidate": {
+      "n": 4,
+      "passed": 4,
+      "median_ms": 22304.5,
+      "p95_ms": 27675
+    },
+    "gained": 0,
+    "lost": 0,
+    "difference": 0.0,
+    "ci95": [
+      0.0,
+      0.0
+    ],
+    "latency_ok": true,
+    "pairs": [
+      {
+        "id": "Q01",
+        "baseline": {
+          "passed": true,
+          "ms": 28649,
+          "tools": 4,
+          "models": 2,
+          "input": 685,
+          "output": 144,
+          "thinking": 256
+        },
+        "candidate": {
+          "passed": true,
+          "ms": 27675,
+          "tools": 4,
+          "models": 3,
+          "input": 927,
+          "output": 146,
+          "thinking": 0
+        }
+      },
+      {
+        "id": "Q02",
+        "baseline": {
+          "passed": true,
+          "ms": 26888,
+          "tools": 4,
+          "models": 2,
+          "input": 712,
+          "output": 148,
+          "thinking": 256
+        },
+        "candidate": {
+          "passed": true,
+          "ms": 25144,
+          "tools": 4,
+          "models": 3,
+          "input": 927,
+          "output": 146,
+          "thinking": 0
+        }
+      },
+      {
+        "id": "Q06",
+        "baseline": {
+          "passed": true,
+          "ms": 13489,
+          "tools": 0,
+          "models": 1,
+          "input": 262,
+          "output": 29,
+          "thinking": 256
+        },
+        "candidate": {
+          "passed": true,
+          "ms": 8476,
+          "tools": 0,
+          "models": 1,
+          "input": 340,
+          "output": 25,
+          "thinking": 0
+        }
+      },
+      {
+        "id": "Q06-source",
+        "baseline": {
+          "passed": true,
+          "ms": 24672,
+          "tools": 4,
+          "models": 2,
+          "input": 727,
+          "output": 49,
+          "thinking": 256
+        },
+        "candidate": {
+          "passed": true,
+          "ms": 19465,
+          "tools": 4,
+          "models": 3,
+          "input": 790,
+          "output": 50,
+          "thinking": 0
+        }
+      }
+    ],
+    "eligible_for_review": false
+  },
+  "fixed_outputs": {
+    "baseline": [
+      {
+        "case": "Q01",
+        "passed": true,
+        "success": true,
+        "ms": 28649,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "models": [
+          {
+            "input": 275,
+            "output": 77,
+            "ms": 17515,
+            "finish": "stop",
+            "thinking": 256,
+            "format": "knowledge_v1"
+          },
+          {
+            "input": 410,
+            "output": 67,
+            "ms": 11111,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          }
+        ],
+        "answer": "1983 년 3 월 1 주차 빌보드 핫 100 차트 1 위 곡은 3 월 5 일 마이클 잭슨의 'Billie Jean'입니다. 잠정 답의 곡명은 원문과 다릅니다.\n\n웹 원문 대조 · 수정",
+        "reason": "완료"
+      },
+      {
+        "case": "Q02",
+        "passed": true,
+        "success": true,
+        "ms": 26888,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "models": [
+          {
+            "input": 275,
+            "output": 77,
+            "ms": 15029,
+            "finish": "stop",
+            "thinking": 256,
+            "format": "knowledge_v1"
+          },
+          {
+            "input": 437,
+            "output": 71,
+            "ms": 11851,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          }
+        ],
+        "answer": "1983 년 3 월 5 일 빌보드 핫 100 차트 1 위 곡은 마이클 잭슨의 'Billie Jean'입니다. 질문의 3 월 1 주차는 3 월 5 일 차트 날짜에 해당합니다.\n\n웹 원문 대조 · 수정",
+        "reason": "완료"
+      },
+      {
+        "case": "Q06",
+        "passed": true,
+        "success": true,
+        "ms": 13489,
+        "calls": [],
+        "models": [
+          {
+            "input": 262,
+            "output": 29,
+            "ms": 13487,
+            "finish": "stop",
+            "thinking": 256,
+            "format": "knowledge_v1"
+          }
+        ],
+        "answer": "모델 자체 답변 · 웹 조회 없음\n프랑스의 수도는 파리입니다.",
+        "reason": "완료"
+      },
+      {
+        "case": "Q06-source",
+        "passed": true,
+        "success": true,
+        "ms": 24672,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "models": [
+          {
+            "input": 268,
+            "output": 30,
+            "ms": 13654,
+            "finish": "stop",
+            "thinking": 256,
+            "format": "knowledge_v1"
+          },
+          {
+            "input": 459,
+            "output": 19,
+            "ms": 11010,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          }
+        ],
+        "answer": "프랑스의 수도는 파리입니다.\n\n웹 원문 대조 · 일치",
+        "reason": "완료"
+      }
+    ],
+    "candidate": [
+      {
+        "case": "Q01",
+        "passed": true,
+        "success": true,
+        "ms": 27675,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "models": [
+          {
+            "input": 375,
+            "output": 88,
+            "ms": 13454,
+            "finish": "stop",
+            "thinking": 0,
+            "format": "knowledge_v1"
+          },
+          {
+            "input": 267,
+            "output": 10,
+            "ms": 6390,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          },
+          {
+            "input": 285,
+            "output": 48,
+            "ms": 7806,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          }
+        ],
+        "answer": "1983 년 3 월 5 일 빌보드 핫 100 차트 1 위 곡은 'Billie Jean'이며 가수는 마이클 잭슨입니다.\n\n웹 원문 대조 · 확인",
+        "reason": "완료"
+      },
+      {
+        "case": "Q02",
+        "passed": true,
+        "success": true,
+        "ms": 25144,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "models": [
+          {
+            "input": 375,
+            "output": 88,
+            "ms": 10943,
+            "finish": "stop",
+            "thinking": 0,
+            "format": "knowledge_v1"
+          },
+          {
+            "input": 267,
+            "output": 10,
+            "ms": 6389,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          },
+          {
+            "input": 285,
+            "output": 48,
+            "ms": 7805,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          }
+        ],
+        "answer": "1983 년 3 월 5 일 빌보드 핫 100 차트 1 위 곡은 'Billie Jean'이며 가수는 마이클 잭슨입니다.\n\n웹 원문 대조 · 확인",
+        "reason": "완료"
+      },
+      {
+        "case": "Q06",
+        "passed": true,
+        "success": true,
+        "ms": 8476,
+        "calls": [],
+        "models": [
+          {
+            "input": 340,
+            "output": 25,
+            "ms": 8474,
+            "finish": "stop",
+            "thinking": 0,
+            "format": "knowledge_v1"
+          }
+        ],
+        "answer": "모델 자체 답변 · 웹 조회 없음\n파리",
+        "reason": "완료"
+      },
+      {
+        "case": "Q06-source",
+        "passed": true,
+        "success": true,
+        "ms": 19465,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "models": [
+          {
+            "input": 345,
+            "output": 24,
+            "ms": 8566,
+            "finish": "stop",
+            "thinking": 0,
+            "format": "knowledge_v1"
+          },
+          {
+            "input": 202,
+            "output": 10,
+            "ms": 4894,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          },
+          {
+            "input": 243,
+            "output": 16,
+            "ms": 5998,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          }
+        ],
+        "answer": "프랑스의 수도는 파리입니다.\n\n웹 원문 대조 · 확인",
+        "reason": "완료"
+      }
+    ],
+    "context4096": [
+      {
+        "case": "Q01",
+        "passed": true,
+        "success": true,
+        "ms": 27653,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "models": [
+          {
+            "input": 375,
+            "output": 88,
+            "ms": 13431,
+            "finish": "stop",
+            "thinking": 0,
+            "format": "knowledge_v1"
+          },
+          {
+            "input": 267,
+            "output": 10,
+            "ms": 6391,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          },
+          {
+            "input": 285,
+            "output": 48,
+            "ms": 7806,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          }
+        ],
+        "answer": "1983 년 3 월 5 일 빌보드 핫 100 차트 1 위 곡은 'Billie Jean'이며 가수는 마이클 잭슨입니다.\n\n웹 원문 대조 · 확인",
+        "reason": "완료"
+      },
+      {
+        "case": "Q02",
+        "passed": true,
+        "success": true,
+        "ms": 25181,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "models": [
+          {
+            "input": 375,
+            "output": 88,
+            "ms": 10958,
+            "finish": "stop",
+            "thinking": 0,
+            "format": "knowledge_v1"
+          },
+          {
+            "input": 267,
+            "output": 10,
+            "ms": 6399,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          },
+          {
+            "input": 285,
+            "output": 48,
+            "ms": 7818,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          }
+        ],
+        "answer": "1983 년 3 월 5 일 빌보드 핫 100 차트 1 위 곡은 'Billie Jean'이며 가수는 마이클 잭슨입니다.\n\n웹 원문 대조 · 확인",
+        "reason": "완료"
+      },
+      {
+        "case": "Q06",
+        "passed": true,
+        "success": true,
+        "ms": 8491,
+        "calls": [],
+        "models": [
+          {
+            "input": 340,
+            "output": 25,
+            "ms": 8488,
+            "finish": "stop",
+            "thinking": 0,
+            "format": "knowledge_v1"
+          }
+        ],
+        "answer": "모델 자체 답변 · 웹 조회 없음\n파리",
+        "reason": "완료"
+      },
+      {
+        "case": "Q06-source",
+        "passed": true,
+        "success": true,
+        "ms": 19487,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "models": [
+          {
+            "input": 345,
+            "output": 24,
+            "ms": 8576,
+            "finish": "stop",
+            "thinking": 0,
+            "format": "knowledge_v1"
+          },
+          {
+            "input": 202,
+            "output": 10,
+            "ms": 4899,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          },
+          {
+            "input": 243,
+            "output": 16,
+            "ms": 6004,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          }
+        ],
+        "answer": "프랑스의 수도는 파리입니다.\n\n웹 원문 대조 · 확인",
+        "reason": "완료"
+      }
+    ],
+    "thinking0": [
+      {
+        "case": "Q01",
+        "passed": true,
+        "success": true,
+        "ms": 27671,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "models": [
+          {
+            "input": 375,
+            "output": 88,
+            "ms": 13445,
+            "finish": "stop",
+            "thinking": 0,
+            "format": "knowledge_v1"
+          },
+          {
+            "input": 267,
+            "output": 10,
+            "ms": 6394,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          },
+          {
+            "input": 285,
+            "output": 48,
+            "ms": 7812,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          }
+        ],
+        "answer": "1983 년 3 월 5 일 빌보드 핫 100 차트 1 위 곡은 'Billie Jean'이며 가수는 마이클 잭슨입니다.\n\n웹 원문 대조 · 확인",
+        "reason": "완료"
+      },
+      {
+        "case": "Q02",
+        "passed": true,
+        "success": true,
+        "ms": 25195,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "models": [
+          {
+            "input": 375,
+            "output": 88,
+            "ms": 10964,
+            "finish": "stop",
+            "thinking": 0,
+            "format": "knowledge_v1"
+          },
+          {
+            "input": 267,
+            "output": 10,
+            "ms": 6404,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          },
+          {
+            "input": 285,
+            "output": 48,
+            "ms": 7819,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          }
+        ],
+        "answer": "1983 년 3 월 5 일 빌보드 핫 100 차트 1 위 곡은 'Billie Jean'이며 가수는 마이클 잭슨입니다.\n\n웹 원문 대조 · 확인",
+        "reason": "완료"
+      },
+      {
+        "case": "Q06",
+        "passed": true,
+        "success": true,
+        "ms": 8489,
+        "calls": [],
+        "models": [
+          {
+            "input": 340,
+            "output": 25,
+            "ms": 8486,
+            "finish": "stop",
+            "thinking": 0,
+            "format": "knowledge_v1"
+          }
+        ],
+        "answer": "모델 자체 답변 · 웹 조회 없음\n파리",
+        "reason": "완료"
+      },
+      {
+        "case": "Q06-source",
+        "passed": true,
+        "success": true,
+        "ms": 19486,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "models": [
+          {
+            "input": 345,
+            "output": 24,
+            "ms": 8577,
+            "finish": "stop",
+            "thinking": 0,
+            "format": "knowledge_v1"
+          },
+          {
+            "input": 202,
+            "output": 10,
+            "ms": 4898,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          },
+          {
+            "input": 243,
+            "output": 16,
+            "ms": 6002,
+            "finish": "stop",
+            "thinking": 0,
+            "format": null
+          }
+        ],
+        "answer": "프랑스의 수도는 파리입니다.\n\n웹 원문 대조 · 확인",
+        "reason": "완료"
+      }
+    ]
+  },
+  "synthetic_revenue_only": [
+    {
+      "case": "actual",
+      "passed": true,
+      "success": true,
+      "ms": 24308,
+      "calls": [
+        "web_search",
+        "fetch_url",
+        "sources",
+        "research_report"
+      ],
+      "models": [
+        {
+          "input": 367,
+          "output": 51,
+          "ms": 12256,
+          "finish": "stop",
+          "thinking": 0,
+          "format": "knowledge_v1"
+        },
+        {
+          "input": 235,
+          "output": 10,
+          "ms": 5605,
+          "finish": "stop",
+          "thinking": 0,
+          "format": null
+        },
+        {
+          "input": 251,
+          "output": 27,
+          "ms": 6424,
+          "finish": "stop",
+          "thinking": 0,
+          "format": null
+        }
+      ],
+      "answer": "2026년 BTS 공연 수익은 누적 37억 원으로 집계됐다.\n\n웹 원문 대조 · 확인",
+      "reason": "완료"
+    },
+    {
+      "case": "forecast",
+      "passed": true,
+      "success": false,
+      "ms": 20406,
+      "calls": [
+        "web_search",
+        "fetch_url",
+        "sources"
+      ],
+      "models": [
+        {
+          "input": 367,
+          "output": 51,
+          "ms": 9733,
+          "finish": "stop",
+          "thinking": 0,
+          "format": "knowledge_v1"
+        },
+        {
+          "input": 239,
+          "output": 18,
+          "ms": 5928,
+          "finish": "stop",
+          "thinking": 0,
+          "format": null
+        },
+        {
+          "input": 168,
+          "output": 34,
+          "ms": 4739,
+          "finish": "stop",
+          "thinking": 0,
+          "format": "replan_v1"
+        }
+      ],
+      "answer": "웹 미확인 · 질문의 대상과 조건을 뒷받침하는 원문 근거가 부족합니다.\n\n- 2026 년 1 월 1 일부터 2026 년 12 월 23 일까지 BTS 공연 수익 · 검색 후보 1건",
+      "reason": "웹 미확인 · 검증된 근거 부족"
+    }
+  ],
+  "live": {
+    "baseline": [
+      {
+        "id": 1,
+        "passed": true,
+        "ms": 29848,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "approvals": 2,
+        "approved": [
+          {
+            "query": "1983 년 3 월 1 주차 빌보드 핫 100 차트 1 위 곡"
+          },
+          {
+            "url": "https://ko.wikipedia.org/wiki/1983%EB%85%84_%EB%B9%8C%EB%B3%B4%EB%93%9C_%ED%95%AB_100_%EC%B0%A8%ED%8A%B8_1%EC%9C%84_%EB%AA%A9%EB%A1%9D"
+          }
+        ],
+        "retrieved": [
+          "https://ko.wikipedia.org/wiki/1983%EB%85%84_%EB%B9%8C%EB%B3%B4%EB%93%9C_%ED%95%AB_100_%EC%B0%A8%ED%8A%B8_1%EC%9C%84_%EB%AA%A9%EB%A1%9D"
+        ],
+        "duplicates": 0,
+        "source": true,
+        "time": true,
+        "fact": true,
+        "models": [
+          {
+            "input": 275,
+            "output": 77,
+            "ms": 17384,
+            "finish": "stop"
+          },
+          {
+            "input": 411,
+            "output": 67,
+            "ms": 11058,
+            "finish": "stop"
+          }
+        ],
+        "answer": "1983 년 3 월 1 주차 빌보드 핫 100 차트 1 위 곡은 3 월 5 일 마이클 잭슨의 'Billie Jean'입니다. 잠정 답의 곡명은 원문과 다릅니다.\n\n웹 원문 대조 · 수정"
+      },
+      {
+        "id": 2,
+        "passed": true,
+        "ms": 27184,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "approvals": 2,
+        "approved": [
+          {
+            "query": "아폴로 11 호 달 착륙 날짜"
+          },
+          {
+            "url": "https://ko.wikipedia.org/wiki/%EC%95%84%ED%8F%B4%EB%A1%9C_11%ED%98%B8"
+          }
+        ],
+        "retrieved": [
+          "https://ko.wikipedia.org/wiki/%EC%95%84%ED%8F%B4%EB%A1%9C_11%ED%98%B8"
+        ],
+        "duplicates": 0,
+        "source": true,
+        "time": true,
+        "fact": true,
+        "models": [
+          {
+            "input": 273,
+            "output": 43,
+            "ms": 14052,
+            "finish": "stop"
+          },
+          {
+            "input": 477,
+            "output": 39,
+            "ms": 11885,
+            "finish": "stop"
+          }
+        ],
+        "answer": "아폴로 11 호의 달 착륙은 1969 년 7 월 20 일 발생했습니다.\n\n웹 원문 대조 · 일치"
+      },
+      {
+        "id": 3,
+        "passed": true,
+        "ms": 28203,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "approvals": 2,
+        "approved": [
+          {
+            "query": "일본 도도부현 수"
+          },
+          {
+            "url": "https://ko.wikipedia.org/wiki/%EB%8F%84%EB%8F%84%EB%B6%80%ED%98%84"
+          }
+        ],
+        "retrieved": [
+          "https://ko.wikipedia.org/wiki/%EB%8F%84%EB%8F%84%EB%B6%80%ED%98%84"
+        ],
+        "duplicates": 0,
+        "source": true,
+        "time": true,
+        "fact": true,
+        "models": [
+          {
+            "input": 271,
+            "output": 38,
+            "ms": 13888,
+            "finish": "stop"
+          },
+          {
+            "input": 543,
+            "output": 25,
+            "ms": 13054,
+            "finish": "stop"
+          }
+        ],
+        "answer": "일본의 도도부현은 총 47개입니다.\n\n웹 원문 대조 · 일치"
+      }
+    ],
+    "candidate": [
+      {
+        "id": 1,
+        "passed": true,
+        "ms": 28850,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "approvals": 2,
+        "approved": [
+          {
+            "query": "1983 년 3 월 1 일 ~ 3 월 7 일 빌보드 핫 100 차트 1 위 곡"
+          },
+          {
+            "url": "https://ko.wikipedia.org/wiki/1983%EB%85%84_%EB%B9%8C%EB%B3%B4%EB%93%9C_%ED%95%AB_100_%EC%B0%A8%ED%8A%B8_1%EC%9C%84_%EB%AA%A9%EB%A1%9D"
+          }
+        ],
+        "retrieved": [
+          "https://ko.wikipedia.org/wiki/1983%EB%85%84_%EB%B9%8C%EB%B3%B4%EB%93%9C_%ED%95%AB_100_%EC%B0%A8%ED%8A%B8_1%EC%9C%84_%EB%AA%A9%EB%A1%9D"
+        ],
+        "duplicates": 0,
+        "source": true,
+        "time": true,
+        "fact": true,
+        "models": [
+          {
+            "input": 375,
+            "output": 88,
+            "ms": 13895,
+            "finish": "stop"
+          },
+          {
+            "input": 256,
+            "output": 10,
+            "ms": 6105,
+            "finish": "stop"
+          },
+          {
+            "input": 274,
+            "output": 43,
+            "ms": 7404,
+            "finish": "stop"
+          }
+        ],
+        "answer": "1983 년 3 월 5 일 빌보드 핫 100 차트 1 위 곡은 Billie Jean 마이클 잭슨입니다.\n\n웹 원문 대조 · 확인"
+      },
+      {
+        "id": 2,
+        "passed": true,
+        "ms": 32989,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "approvals": 2,
+        "approved": [
+          {
+            "query": "아폴로 11 호 달 착륙 날짜"
+          },
+          {
+            "url": "https://ko.wikipedia.org/wiki/%EC%95%84%ED%8F%B4%EB%A1%9C_11%ED%98%B8"
+          }
+        ],
+        "retrieved": [
+          "https://ko.wikipedia.org/wiki/%EC%95%84%ED%8F%B4%EB%A1%9C_11%ED%98%B8"
+        ],
+        "duplicates": 0,
+        "source": true,
+        "time": true,
+        "fact": true,
+        "models": [
+          {
+            "input": 350,
+            "output": 42,
+            "ms": 9150,
+            "finish": "stop"
+          },
+          {
+            "input": 638,
+            "output": 10,
+            "ms": 14933,
+            "finish": "stop"
+          },
+          {
+            "input": 290,
+            "output": 36,
+            "ms": 7605,
+            "finish": "stop"
+          }
+        ],
+        "answer": "아폴로 11호의 달 착륙 날짜는 1969 년 7 월 20 일입니다.\n\n웹 원문 대조 · 확인"
+      },
+      {
+        "id": 3,
+        "passed": true,
+        "ms": 31436,
+        "calls": [
+          "web_search",
+          "fetch_url",
+          "sources",
+          "research_report"
+        ],
+        "approvals": 2,
+        "approved": [
+          {
+            "query": "일본 도도부현 수"
+          },
+          {
+            "url": "https://ko.wikipedia.org/wiki/%EB%8F%84%EB%8F%84%EB%B6%80%ED%98%84"
+          }
+        ],
+        "retrieved": [
+          "https://ko.wikipedia.org/wiki/%EB%8F%84%EB%8F%84%EB%B6%80%ED%98%84"
+        ],
+        "duplicates": 0,
+        "source": true,
+        "time": true,
+        "fact": true,
+        "models": [
+          {
+            "input": 348,
+            "output": 38,
+            "ms": 9008,
+            "finish": "stop"
+          },
+          {
+            "input": 571,
+            "output": 10,
+            "ms": 13394,
+            "finish": "stop"
+          },
+          {
+            "input": 289,
+            "output": 42,
+            "ms": 7742,
+            "finish": "stop"
+          }
+        ],
+        "answer": "일본의 도도부현은 총 47개이며 이는 기초자치체인 시정촌을 포괄하여 광역적 사무를 처리하는 단위이다.\n\n웹 원문 대조 · 확인"
+      }
+    ]
+  },
+  "failing_tests": [
+    "web::transport::runner_tests::climate_trend_answer_matches_curated_key_alias",
+    "web::transport::runner_tests::gps_and_submarine_wrong_premise_keys_match_correct_answers",
+    "web::transport::runner_tests::japanese_president_wrong_premise_key_matches_a_concise_correction",
+    "web::transport::runner_tests::marine_current_and_tide_keys_match_the_terms_in_correct_answers",
+    "web::transport::runner_tests::parallel_processing_answer_matches_curated_answer_key",
+    "web::transport::runner_tests::virus_question_key_matches_a_correct_cell_structure_correction"
+  ],
+  "aggregate_log_sha256": {
+    "fixed-G.log": "f8b2fc248fe0e76668d7abb3e3d8d68d75c272a72431b360e361f12bb9c4fc30",
+    "workspace-all.log": "24c8be53e44ef2c5677424a828121a9e57cdad76e30994be27218ac5b042d97d",
+    "live-G.log": "38b3606320185d328d1c8a166a55a39e1db0fc55cf85487de03196ccfad20901",
+    "workspace-final.log": "d3aed798988ed2773a04c7c62b9ab7130af93ed5ecb89079e7eac831af1e88a0",
+    "thinking_tokens-G.log": "d7be32e56d8775a274573f9e8ce40dce0a92c2e31563d15184db9de6362b9160",
+    "baseline-live.log": "f702cb80b229d1a8e96658d21783d6b36df5de310537f15a69b160c0ed6044bb",
+    "revenue-G.log": "7be24e3df3367ec285dcfbb34fac493389723e36ce523321d45ef4ed587a0538",
+    "context-G.log": "336354e0cc6c6e45f49ac652a32fd56e986cfa7724c31ef7895319a32c4c1d8d",
+    "baseline.log": "83ff4d7894a0ba6acd9a5305cfbe3a9439cc18ccc3187ae42a897d3c88886dc1",
+    "bench-G.log": "4a192ab0bf6a036856c61cdc7da60259916090ba884e4f7a77a1850ad54f2aea"
+  }
+}

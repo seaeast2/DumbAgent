@@ -208,13 +208,15 @@ impl ToolExecutor for Tools {
         if prepared.call.name == "run_process" {
             return self.0.local.execute_stream(prepared, cancel, output).await;
         }
-        let call = prepared.call.clone();
-        let mut result = self.execute(prepared, cancel).await?;
-        self.0.sources.record(&call, &mut result)?;
-        if call.name == "fetch_url" && result.success && self.0.config.web_cache_days > 0 {
-            crate::web_cache::save(&self.0, &result.output)?;
-        }
-        Ok(result)
+        self.recorded(prepared, cancel, false).await
+    }
+    async fn execute_knowledge(
+        &self,
+        prepared: Prepared,
+        cancel: CancellationToken,
+        _output: tokio::sync::mpsc::Sender<String>,
+    ) -> Result<ToolResult> {
+        self.recorded(prepared, cancel, true).await
     }
     fn after_success(&self, tool: &str) -> Option<String> {
         self.0.config.after_tools.get(tool).cloned()
@@ -478,6 +480,21 @@ impl ToolExecutor for Tools {
         })
     }
     async fn execute(&self, prepared: Prepared, cancel: CancellationToken) -> Result<ToolResult> {
+        self.execute_mode(prepared, cancel, false).await
+    }
+}
+
+impl Tools {
+    async fn recorded(&self, prepared: Prepared, cancel: CancellationToken, flat: bool) -> Result<ToolResult> {
+        let call = prepared.call.clone();
+        let mut result = self.execute_mode(prepared, cancel, flat).await?;
+        self.0.sources.record(&call, &mut result)?;
+        if call.name == "fetch_url" && result.success && self.0.config.web_cache_days > 0 {
+            crate::web_cache::save(&self.0, &result.output)?;
+        }
+        Ok(result)
+    }
+    async fn execute_mode(&self, prepared: Prepared, cancel: CancellationToken, flat: bool) -> Result<ToolResult> {
         if matches!(
             prepared.call.name.as_str(),
             "web_cache_read" | "web_cache_delete" | "web_search_diagnose"
@@ -553,10 +570,11 @@ impl ToolExecutor for Tools {
                     prepared.state == proof,
                     "승인 이후 검색어·목적지·저장 설정이 변경되었습니다. 다시 검토하세요."
                 );
-                let operation = if search {
-                    web::Operation::Search
-                } else {
-                    web::Operation::Original
+                let operation = match (search, flat) {
+                    (true, true) => web::Operation::KnowledgeSearch,
+                    (false, true) => web::Operation::KnowledgeOriginal,
+                    (true, false) => web::Operation::Search,
+                    (false, false) => web::Operation::Original,
                 };
                 tokio::select! {
                     biased;

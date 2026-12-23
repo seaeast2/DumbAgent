@@ -158,8 +158,21 @@ struct Report {
 struct Claim {
     source: String,
     quote: String,
+    start: Option<usize>,
     #[serde(default)]
     conflict: bool,
+}
+impl Claim {
+    fn section(&self, text: &str) -> Option<usize> {
+        let quote = self.quote.trim();
+        if let Some(start) = self.start {
+            if !text.get(start..)?.starts_with(quote) {
+                return None;
+            }
+            return Some(text[..start].matches("\n\n").count());
+        }
+        text.split("\n\n").position(|s| s.contains(quote))
+    }
 }
 fn clean(s: &str) -> String {
     s.chars()
@@ -169,17 +182,23 @@ fn clean(s: &str) -> String {
         .replace(['<', '>', '[', ']', '\x60'], " ")
 }
 
-fn latest_search_query(sources: &BTreeMap<String, SourceRef>) -> Option<String> {
+// Associate the source with its own preceding search, even after another
+// independent search has been issued in the same turn.
+fn search_query_for(sources: &BTreeMap<String, SourceRef>, original: &SourceRef) -> Option<String> {
+    let order = |s: &SourceRef| {
+        s.id.strip_prefix('S')
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or_default()
+    };
     let search = sources
         .values()
-        .filter(|source| source.kind == "search_preview")
-        .max_by_key(|source| {
-            source
-                .id
-                .strip_prefix('S')
-                .and_then(|id| id.parse::<usize>().ok())
-                .unwrap_or_default()
-        })?;
+        .filter(|source| source.kind == "search_preview" && order(source) < order(original))
+        .filter(|source| {
+            serde_json::from_str::<Vec<Value>>(&source.content).is_ok_and(|hits| {
+                hits.is_empty() || hits.iter().any(|v| v["url"] == original.location)
+            })
+        })
+        .max_by_key(|source| order(source))?;
     reqwest::Url::parse(&search.location)
         .ok()?
         .query_pairs()
@@ -187,28 +206,48 @@ fn latest_search_query(sources: &BTreeMap<String, SourceRef>) -> Option<String> 
         .map(|(_, query)| query.into_owned())
 }
 
+// Search terms rank documents. A quote need not repeat the title or query.
+// If a query specifies an exact calendar date, require it in the quoted group.
 fn quote_matches_search(query: &str, quote: &str) -> bool {
-    let ignored = [
-        "a", "an", "and", "about", "are", "as", "at", "by", "date", "did", "do", "does",
-        "for", "from", "how", "is", "it", "many", "number", "of", "on", "one", "or", "the",
-        "this", "to", "was", "what", "when", "where", "which", "who", "why", "with", "search",
-        "find", "official", "song", "hot",
-    ];
-    let terms: Vec<_> = query
-        .split(|ch: char| !ch.is_alphanumeric())
-        .map(str::to_lowercase)
-        .filter(|term| term.chars().count() >= 2 && !ignored.contains(&term.as_str()))
+    let q = query.to_ascii_lowercase();
+    let words: Vec<_> = q
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
         .collect();
-    if terms.is_empty() {
-        return true;
-    }
-    let quote = quote.to_lowercase();
-    let matched = terms
-        .iter()
-        .filter(|term| quote.contains(term.as_str()))
-        .count();
-    let required = terms.len().saturating_mul(2).div_ceil(3).max(1);
-    matched >= required
+    let month = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    let date = words.windows(3).find(|w| {
+        month.contains(&w[0])
+            && w[1].parse::<u8>().is_ok_and(|d| (1..=31).contains(&d))
+            && w[2].len() == 4
+            && w[2].parse::<u16>().is_ok()
+    });
+    date.is_none_or(|date| {
+        let text = quote.to_ascii_lowercase();
+        let tokens: Vec<_> = text
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect();
+        let month_number = month.iter().position(|m| m == &date[0]).unwrap() + 1;
+        let korean = format!("{}년{}월{}일", date[2], month_number, date[1]);
+        let flat = text.replace(char::is_whitespace, "");
+        tokens.windows(3).any(|w| w == date)
+            || flat.contains(&korean)
+            || (flat.contains(&format!("{}년", date[2]))
+                && flat.contains(&format!("{}월{}일", month_number, date[1])))
+    })
 }
 
 // The local adapter emits complete files in argument order. Only the prefix
@@ -427,7 +466,26 @@ impl Sources {
             .entries
             .lock()
             .map_err(|_| anyhow::anyhow!("출처 잠금 오류"))?;
-        let search_query = latest_search_query(&sources);
+        // A line need not restate the date in a nearby caption. Only
+        // group exact claims within one source and one section.
+        let mut evidence = BTreeMap::new();
+        for claim in &claims {
+            if let Some(src) = sources.get(&claim.source).filter(|s| s.kind == "original")
+                && let Some(query) = search_query_for(&sources, src)
+            {
+                let quote = claim.quote.trim();
+                if quote.is_empty() || quote.len() > 800 || quote.contains(['\n', '\r']) {
+                    continue;
+                }
+                if let Some(section) = claim.section(&src.content) {
+                    let (_, group) = evidence
+                        .entry((&src.id, section))
+                        .or_insert_with(|| (query, String::new()));
+                    group.push_str(quote);
+                    group.push('\n');
+                }
+            }
+        }
         let mut sections: [Vec<String>; 5] = Default::default();
         for claim in claims {
             let Some(src) = sources.get(&claim.source) else {
@@ -446,9 +504,10 @@ impl Sources {
                 continue;
             }
             if src.kind == "original"
-                && search_query
-                    .as_deref()
-                    .is_some_and(|query| !quote_matches_search(query, quote))
+                && let Some(section) = claim.section(&src.content)
+                && evidence
+                    .get(&(&src.id, section))
+                    .is_some_and(|(query, group)| !quote_matches_search(query, group))
             {
                 sections[4].push(format!(
                     "{} · 검색어의 핵심 사실을 직접 뒷받침하지 않는 인용",
@@ -456,12 +515,24 @@ impl Sources {
                 ));
                 continue;
             }
-            let (idx, line) = src
-                .content
-                .lines()
-                .enumerate()
-                .find(|(_, line)| line.contains(quote))
-                .context("인용 위치 확인 필요")?;
+            let (idx, line) = if let Some(start) = claim.start {
+                ensure!(
+                    src.kind == "original"
+                        && src
+                            .content
+                            .get(start..)
+                            .is_some_and(|s| s.starts_with(quote)),
+                    "원문 인용 위치 불일치"
+                );
+                let idx = src.content[..start].matches('\n').count();
+                (idx, src.content.lines().nth(idx).context("인용 행 누락")?)
+            } else {
+                src.content
+                    .lines()
+                    .enumerate()
+                    .find(|(_, line)| line.contains(quote))
+                    .context("인용 위치 확인 필요")?
+            };
             let pos = if src.input_sha256.is_some() || src.complete_local {
                 src.position(idx)
             } else if src.kind == "local" {
@@ -875,12 +946,15 @@ mod tests {
             &mut search,
         )?;
         let text = "MICHAEL JACKSON WAS 24 WHEN HE MADE Billboard chart history with what is arguably his most iconic song. When ‘Billie Jean’ ascended to No. 1 on the Billboard Hot 100 dated March 5, 1983.";
-        let mut original = ToolResult::ok(json!({
-            "source":"https://www.billboard.com/charts/example",
-            "retrieved_at":"now",
-            "content":text,
-            "truncated":false,
-        }).to_string());
+        let mut original = ToolResult::ok(
+            json!({
+                "source":"https://www.billboard.com/charts/example",
+                "retrieved_at":"now",
+                "content":text,
+                "truncated":false,
+            })
+            .to_string(),
+        );
         sources.record(
             &ToolCall {
                 name: "fetch_url".into(),
@@ -900,6 +974,42 @@ mod tests {
             "quote":"When ‘Billie Jean’ ascended to No. 1 on the Billboard Hot 100 dated March 5, 1983."
         }]}))?;
         assert!(direct.contains("Billie Jean") && direct.contains("SHA-256"));
+        Ok(())
+    }
+
+    #[test]
+    fn dated_group_is_bound_to_its_search_and_section() -> Result<()> {
+        let sources = Sources::default();
+        let mut first = SourceRef::new(
+            "search_preview",
+            "https://search.example/?q=March+5+1983".into(),
+            "now".into(),
+            "[]".into(),
+        );
+        sources.insert(&mut first, None)?;
+        let mut page = SourceRef::new(
+            "original",
+            "https://example.org/week".into(),
+            "now".into(),
+            "1983년 1위 목록\n3월 5일 곡명\n\n3월 19일 다른 곡".into(),
+        );
+        sources.insert(&mut page, None)?;
+        let mut later = SourceRef::new(
+            "search_preview",
+            "https://search.example/?q=March+19+1983".into(),
+            "now".into(),
+            "[]".into(),
+        );
+        sources.insert(&mut later, None)?;
+        let result = sources.report(json!({"claims":[
+            {"source":"S2","quote":"1983년 1위 목록"},
+            {"source":"S2","quote":"3월 5일 곡명"},
+            {"source":"S2","quote":"3월 19일 다른 곡"}
+        ]}))?;
+        assert!(
+            result.contains("> 3월 5일 곡명") && !result.contains("> 3월 19일 다른 곡"),
+            "{result}"
+        );
         Ok(())
     }
 
@@ -1198,4 +1308,29 @@ mod tests {
         assert_eq!(parsed["items"][1]["line"], 3);
         Ok(())
     }
+}
+
+#[test]
+fn knowledge_engine_duplicate_quote_position() -> Result<()> {
+    let sources = Sources::default();
+    let text = "기록\n같은 말\n\n다른 기록\n같은 말";
+    let url = "https://example.org/record";
+    let mut original = ToolResult::ok(
+        json!({"source":url,"retrieved_at":"now","content":text,"truncated":false}).to_string(),
+    );
+    sources.record(
+        &ToolCall {
+            name: "fetch_url".into(),
+            args: json!({"url":url}),
+        },
+        &mut original,
+    )?;
+    let report = |start: usize| {
+        sources.report(json!({"claims":[{"source":"S1","quote":"같은 말","start":start}]}))
+    };
+    let offset = text.rfind("같은 말").unwrap();
+    assert!(report(offset)?.contains("본문 5행"));
+    assert!(report(offset + 1).is_err());
+    assert!(report(0).is_err());
+    Ok(())
 }

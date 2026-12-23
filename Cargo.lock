@@ -111,10 +111,11 @@ dependencies = [
 
 [[package]]
 name = "agent-core"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "anyhow",
  "async-trait",
+ "chrono",
  "regex",
  "serde",
  "serde_json",
@@ -1373,7 +1374,7 @@ dependencies = [
 
 [[package]]
 name = "dumbagent-cli"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "agent-core",
  "anyhow",
@@ -1390,7 +1391,7 @@ dependencies = [
 
 [[package]]
 name = "dumbagent-desktop"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "agent-core",
  "anyhow",
@@ -1414,7 +1415,7 @@ dependencies = [
 
 [[package]]
 name = "dumbagent-runner"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "agent-core",
  "anyhow",
@@ -1429,7 +1430,7 @@ dependencies = [
 
 [[package]]
 name = "dumbagent-runtime"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "agent-core",
  "anyhow",
@@ -1460,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "dumbagent-store"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "agent-core",
  "anyhow",
@@ -1477,7 +1478,7 @@ dependencies = [
 
 [[package]]
 name = "dumbagent-tools"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "agent-core",
  "anyhow",
