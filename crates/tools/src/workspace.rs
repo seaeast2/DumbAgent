@@ -237,6 +237,22 @@ pub(crate) fn relative(raw: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+pub(crate) fn valid_read_path(raw: &str) -> Result<()> {
+    if let Some(relative) = raw.strip_prefix("~/") {
+        ensure!(
+            !relative.is_empty(),
+            "expected a file below the home directory"
+        );
+        relative_path(relative)?;
+        return Ok(());
+    }
+    relative(raw).map(|_| ())
+}
+
+fn relative_path(raw: &str) -> Result<PathBuf> {
+    relative(raw)
+}
+
 impl LocalTools {
     /// One level of the project tree for lazy UI expansion. The returned names
     /// are still untrusted. Resolve them again on every subsequent read.
@@ -374,12 +390,45 @@ impl LocalTools {
         Ok(path)
     }
 
+    fn resolve_read(&self, raw: &str) -> Result<PathBuf> {
+        let Some(relative) = raw.strip_prefix("~/") else {
+            return self.resolve(raw);
+        };
+        let home = std::env::var_os("HOME").context("home directory unavailable")?;
+        let root = PathBuf::from(home).canonicalize()?;
+        let rel = relative_path(relative)?;
+        let mut path = root.clone();
+        let mut stack = Vec::new();
+        let mut parts = rel.iter().peekable();
+        while let Some(name) = parts.next() {
+            let is_dir = parts.peek().is_some();
+            stack.push(rules(&path)?);
+            path.push(name);
+            ensure!(!ignored(&stack, &path, is_dir), "ignored path");
+            let meta = path.symlink_metadata()?;
+            ensure!(
+                !linked(&meta) && path.canonicalize()? == path,
+                "links and aliases are excluded"
+            );
+            ensure!(
+                if is_dir {
+                    meta.is_dir()
+                } else {
+                    meta.is_file()
+                },
+                "unexpected file type"
+            );
+        }
+        ensure!(path.starts_with(&root), "home path escaped home directory");
+        Ok(path)
+    }
+
     pub(crate) fn read(&self, path: &str, start: usize, end: usize) -> Result<ToolResult> {
         ensure!(
             start != 0 && start <= end,
             "line range starts at 1, inclusive"
         );
-        let data = text(&self.resolve(path)?)?;
+        let data = text(&self.resolve_read(path)?)?;
         Ok(Self::numbered(path, &data, start, end))
     }
 
@@ -419,7 +468,7 @@ impl LocalTools {
         for path in paths {
             ensure!(!cancel.is_cancelled(), "cancelled");
             let data = self
-                .resolve(path)
+                .resolve_read(path)
                 .and_then(|file| text_with_limit(&file, remaining))
                 .map_err(|_| {
                     anyhow::anyhow!("cannot read all requested files within policy and size limits")

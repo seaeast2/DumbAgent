@@ -103,7 +103,7 @@ impl Action {
                 );
             }
             Self::ReadFile { path, start, end } => {
-                workspace::relative(path)?;
+                workspace::valid_read_path(path)?;
                 ensure!(
                     start.unwrap_or(1) > 0 && start.unwrap_or(1) <= end.unwrap_or(usize::MAX),
                     "invalid line range"
@@ -113,7 +113,7 @@ impl Action {
                 ensure!((2..=4).contains(&paths.len()), "expected 2–4 file paths");
                 let mut unique = std::collections::BTreeSet::new();
                 for path in paths {
-                    workspace::relative(path)?;
+                    workspace::valid_read_path(path)?;
                     ensure!(!agent_core::sensitive(path), "sensitive path");
                     ensure!(
                         unique.insert(path.replace('\\', "/").to_lowercase()),
