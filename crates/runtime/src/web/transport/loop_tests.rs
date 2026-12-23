@@ -1183,3 +1183,55 @@ async fn knowledge_engine_scopes_followup_and_cancels_before_search() -> Result<
     assert_counts(0, 0);
     Ok(())
 }
+
+#[tokio::test]
+async fn source_photo_is_live_only_and_uses_the_approved_original() -> Result<()> {
+    for enabled in [true, false] {
+        let dir = tempfile::tempdir()?;
+        let rt = Runtime::open(Config {
+            rich_content: true,
+            web_images: enabled,
+            ..config(&dir)?
+        })?;
+        respond("application/json",json!({"results":[{"url":URL,"title":"반포 기록","content":FACT,"img_src":"https://wrong.example.com/image.png"}]}).to_string());
+        respond(
+            "text/html",
+            format!(
+                r#"<head><meta property="og:image" content="/cover.png"></head><main>{FACT}</main>"#
+            ),
+        );
+        let result = simulate(
+            &rt,
+            TASK,
+            vec![initial(), json!({"verdict":"수정","answer":FACT})],
+            true,
+            2,
+        )
+        .await?;
+        assert_counts(2, 2);
+        let card = result.cards.first().context("source card missing")?;
+        assert!(card.verified);
+        assert_eq!(
+            card.image_url.as_deref(),
+            enabled.then_some("https://docs.example.org/cover.png")
+        );
+        let stored = serde_json::to_string(card)?;
+        assert!(!stored.contains("cover.png"));
+        let replay = serde_json::from_str(&stored)?;
+        assert!(rt.config.source_photo(&replay).await.is_err());
+        assert_counts(2, 2);
+        if enabled {
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::new_rgb8(60, 60).write_to(&mut bytes, image::ImageFormat::Png)?;
+            respond("image/png", bytes.get_ref());
+            let photo = rt.config.source_photo(card).await?;
+            assert!(!photo.persist && photo.bytes.is_some());
+            respond("image/jpeg", bytes.get_ref());
+            assert!(rt.config.source_photo(card).await.is_err());
+            respond("image/svg+xml", "<svg/>");
+            assert!(rt.config.source_photo(card).await.is_err());
+            assert_counts(5, 5);
+        }
+    }
+    Ok(())
+}

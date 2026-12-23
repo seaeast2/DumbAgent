@@ -35,13 +35,13 @@ pub(super) fn failed_session(rt: &Runtime) -> Result<String> {
 }
 
 #[tokio::test]
-#[ignore = "requires configured local GGUF and DumbRunner"]
+#[ignore = "requires configured local GGUF and runner"]
 async fn knowledge_readonly_fixed() -> Result<()> {
     fixed_suite(false).await
 }
 
 #[tokio::test]
-#[ignore = "requires configured local GGUF and DumbRunner, synthetic articles only"]
+#[ignore = "requires configured local GGUF and runner, synthetic articles only"]
 async fn knowledge_revenue_fixed() -> Result<()> {
     fixed_suite(true).await
 }
@@ -51,11 +51,20 @@ async fn fixed_suite(revenue: bool) -> Result<()> {
     let year = chrono::Local::now().year();
     let tmp = tempfile::tempdir()?;
     let rt = Runtime::open(Config {
-        runner: crate::RunnerConfig {
-            exe: std::env::var("DUMBAGENT_WEB_TEST_RUNNER")?.into(),
-            config: std::env::var("DUMBAGENT_WEB_TEST_CONFIG")?.into(),
-            model: Some(std::env::var("DUMBAGENT_WEB_TEST_MODEL")?),
-            ..Default::default()
+        runner: if let Some(server) = std::env::var_os("DUMBAGENT_TEST_LLAMA_SERVER") {
+            crate::RunnerConfig {
+                llama_cpp: true,
+                llama_server: server.into(),
+                llama_gguf: std::env::var("DUMBAGENT_TEST_LLAMA_GGUF")?.into(),
+                ..Default::default()
+            }
+        } else {
+            crate::RunnerConfig {
+                exe: std::env::var("DUMBAGENT_WEB_TEST_RUNNER")?.into(),
+                config: std::env::var("DUMBAGENT_WEB_TEST_CONFIG")?.into(),
+                model: Some(std::env::var("DUMBAGENT_WEB_TEST_MODEL")?),
+                ..Default::default()
+            }
         },
         agent_loop: true,
         knowledge_engine: std::env::var_os("DUMBAGENT_TEST_KNOWLEDGE").is_some(),

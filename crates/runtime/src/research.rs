@@ -146,6 +146,7 @@ fn media_lines(object: &Value) -> Result<(String, Vec<Segment>)> {
 pub(crate) struct Sources {
     entries: Mutex<BTreeMap<String, SourceRef>>,
     fetch_attempts: Mutex<usize>,
+    pub images: Mutex<BTreeMap<String, String>>,
 }
 
 #[derive(Deserialize)]

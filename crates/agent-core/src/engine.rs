@@ -325,6 +325,16 @@ impl Turn {
             );
         }
         let mut stored = crate::privacy::durable(data.clone());
+        if self.display.enabled
+            && let EventData::AnswerReady {
+                presentation: Some(p),
+                ..
+            } = &mut data
+        {
+            for card in &mut p.sources {
+                card.image_url = self.tools.source_image(&card.url);
+            }
+        }
         // The UI receives the live result. Session replay retains a receipt
         // instead of a reusable copy of untrusted search text and page bodies.
         if self.recovery.enabled

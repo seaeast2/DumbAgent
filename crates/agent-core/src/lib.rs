@@ -125,6 +125,10 @@ impl ToolResult {
 
 #[async_trait]
 pub trait ToolExecutor: Send + Sync {
+    /// Metadata from the original HTML in this turn only. Never use model URLs.
+    fn source_image(&self, _page: &str) -> Option<String> {
+        None
+    }
     /// Hash a bounded, policy-readable project file. Never fall back to opening
     /// an arbitrary path provided by an old event in the core.
     fn file_digest(&self, _path: &str) -> Option<String> {

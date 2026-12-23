@@ -9,6 +9,9 @@ pub struct Settings {
     pub worker: Option<Box<crate::worker::Report>>,
     pub review: Option<crate::worker::Action>,
     attach: bool,
+    llama_cpp: bool,
+    llama_server: Entity<Input>,
+    llama_gguf: Entity<Input>,
     manual: bool,
     models: Models,
     load_error: Option<String>,
@@ -21,6 +24,7 @@ pub struct Settings {
     agent_loop: bool,
     knowledge_engine: bool,
     rich_content: bool,
+    web_images: bool,
     search: Entity<Input>,
 }
 
@@ -42,6 +46,15 @@ impl Settings {
             worker: None,
             review: None,
             attach: runner.endpoint.is_some(),
+            llama_cpp: runner.llama_cpp,
+            llama_server: field(
+                runner.llama_server.display().to_string(),
+                "llama-server / llama-server.exe",
+            ),
+            llama_gguf: field(
+                runner.llama_gguf.display().to_string(),
+                "텍스트 모델 (.gguf)",
+            ),
             manual: false,
             models,
             load_error,
@@ -73,6 +86,7 @@ impl Settings {
             agent_loop: config.agent_loop,
             knowledge_engine: config.knowledge_engine,
             rich_content: config.rich_content,
+            web_images: config.web_images,
             search: field(
                 config.search_endpoint.clone().unwrap_or_default(),
                 "검색 서버 주소",
@@ -83,12 +97,17 @@ impl Settings {
     fn apply(&self, mut config: Config, cx: &App) -> Config {
         let text = |field: &Entity<Input>| field.read(cx).text().trim().to_owned();
         let optional = |value: String| (!value.is_empty()).then_some(value);
+        config.runner.llama_cpp = self.llama_cpp;
+        config.runner.llama_server = text(&self.llama_server).into();
+        config.runner.llama_gguf = text(&self.llama_gguf).into();
         config.runner.exe = text(&self.exe).into();
         if !self.attach {
             config.runner.config = text(&self.file).into();
         }
         config.runner.endpoint = self.attach.then(|| text(&self.endpoint));
-        if self.manual || self.attach {
+        if self.llama_cpp {
+            config.runner.model = None;
+        } else if self.manual || self.attach {
             config.runner.model = optional(text(&self.model));
         }
         config.web = self.web;
@@ -96,6 +115,7 @@ impl Settings {
         config.agent_loop = self.agent_loop;
         config.knowledge_engine = self.knowledge_engine;
         config.rich_content = self.rich_content;
+        config.web_images = self.web_images && self.web && self.rich_content;
         config.search_endpoint = optional(text(&self.search));
         config
     }
@@ -154,13 +174,15 @@ impl Desktop {
 
     fn display_only(&self, setup: &Settings, cx: &App) -> bool {
         if !self.ready
-            || self.config.rich_content == setup.rich_content
-            || (!setup.attach && !setup.manual && !setup.models.unchanged(cx))
+            || (self.config.rich_content == setup.rich_content
+                && self.config.web_images == setup.web_images)
+            || (!setup.llama_cpp && !setup.attach && !setup.manual && !setup.models.unchanged(cx))
         {
             return false;
         }
         let mut config = setup.apply(self.config.clone(), cx);
         config.rich_content = self.config.rich_content;
+        config.web_images = self.config.web_images;
         matches!((serde_json::to_value(config),serde_json::to_value(&self.config)),(Ok(a),Ok(b)) if a==b)
     }
 
@@ -175,7 +197,7 @@ impl Desktop {
                 return;
             }
             let mut models = None;
-            if !setup.attach && !setup.manual {
+            if !setup.llama_cpp && !setup.attach && !setup.manual {
                 let editor = &setup.models;
                 let import = config.runner.config.parent()
                     != Some(Config::path().with_file_name("runner").as_path());
@@ -219,7 +241,24 @@ impl Desktop {
         if setup.attach {
             return fields
                 .child(field("서버 주소 · 루프백 전용", &setup.endpoint, None, cx))
-                .child(field("모델 ID", &setup.model, None, cx));
+                .when(!setup.llama_cpp, |b| b.child(field("모델 ID", &setup.model, None, cx)))
+                .when(setup.llama_cpp, |b| b.child(label("단일 GGUF를 로드한 llama-server의 주소를 입력하세요. /v1 경로는 제외합니다.")));
+        }
+        if setup.llama_cpp {
+            return fields
+                .child(field(
+                    "llama-server 실행 파일",
+                    &setup.llama_server,
+                    Some(("llama-server", Pick::Field(setup.llama_server.clone()))),
+                    cx,
+                ))
+                .child(field(
+                    "GGUF 모델 파일",
+                    &setup.llama_gguf,
+                    Some(("llama-gguf", Pick::Field(setup.llama_gguf.clone()))),
+                    cx,
+                ))
+                .child(label("텍스트 전용 · 문맥 16,384 토큰 · Thinking 끄기"));
         }
         fields
             .when_some(setup.load_error.clone(), |col, err| {
@@ -306,9 +345,16 @@ impl Desktop {
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(19.))
-                        .child("DumbRunner"),
+                        .child("로컬 추론 엔진"),
                 ),
             )
+            .child(row().gap(px(4.)).children([(false,"DumbRunner"),(true,"llama.cpp")].into_iter().map(|(llama,name)| {
+                button(name,name).when(llama == setup.llama_cpp, |b| b.bg(rgb(TINT)).text_color(rgb(MINT)))
+                    .on_click(cx.listener(move |this,_,_,cx| {
+                        if let Some(setup) = &mut this.setup { setup.llama_cpp = llama; }
+                        cx.notify();
+                    }))
+            })))
             .child(connection)
             .child(self.connection_fields(setup,cx))
             .child(
@@ -327,6 +373,21 @@ impl Desktop {
                         })),
                 ),
             )
+            .when(setup.rich_content && setup.web, |col| col.child(
+                row().justify_between().child(
+                    column().gap(px(4.)).child("웹 출처 대표 이미지")
+                        .child(label("새 답변에서 원문이 지정한 외부 이미지 서버에 추가 요청합니다."))
+                        .child(label("최대 3장 · 대화 기록에 저장하지 않음")),
+                ).child(
+                    button("web-images", if setup.web_images { "켜짐" } else { "꺼짐" })
+                        .bg(rgb(if setup.web_images { TINT } else { CONTROL }))
+                        .text_color(rgb(if setup.web_images { MINT } else { SUB }))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(setup) = &mut this.setup { setup.web_images = !setup.web_images; }
+                            cx.notify();
+                        })),
+                ),
+            ))
             .child(
                 row().justify_between().child(
                     column().gap(px(4.)).child("Agent Loop · 실험 기능")
@@ -475,14 +536,20 @@ impl Desktop {
                         )
                     })
                     .when(!self.busy(), |row| {
-                        let can_test = setup.attach || setup.manual || setup.models.has_chat();
-                        row.when(!setup.attach && !setup.manual && !display_only, |r| {
-                            r.child(
-                                button("model-save", "저장")
-                                    .bg(rgb(CONTROL))
-                                    .on_click(cx.listener(|this, _, _, cx| this.save(false, cx))),
-                            )
-                        })
+                        let can_test = setup.llama_cpp
+                            || setup.attach
+                            || setup.manual
+                            || setup.models.has_chat();
+                        row.when(
+                            !setup.llama_cpp && !setup.attach && !setup.manual && !display_only,
+                            |r| {
+                                r.child(
+                                    button("model-save", "저장").bg(rgb(CONTROL)).on_click(
+                                        cx.listener(|this, _, _, cx| this.save(false, cx)),
+                                    ),
+                                )
+                            },
+                        )
                         .when(can_test || display_only, |r| {
                             r.child(
                                 primary(

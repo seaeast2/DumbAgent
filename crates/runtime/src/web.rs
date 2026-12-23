@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 mod pdf;
 #[cfg(all(test, feature = "pdf-text"))]
 mod pdf_cases;
+mod preview;
 use std::{
     collections::HashSet,
     net::{IpAddr, SocketAddr},
@@ -552,6 +553,15 @@ pub(crate) async fn fetch(
     url: Url,
     operation: Operation,
 ) -> Result<String> {
+    fetch_with_images(sources, url, operation, false).await
+}
+
+pub(crate) async fn fetch_with_images(
+    sources: &crate::research::Sources,
+    url: Url,
+    operation: Operation,
+    images: bool,
+) -> Result<String> {
     let search = !matches!(
         operation,
         Operation::Original | Operation::KnowledgeOriginal
@@ -565,7 +575,7 @@ pub(crate) async fn fetch(
     } else {
         public_client(&url).await?
     };
-    let result = match fetch_with(client.clone(), url.clone(), operation).await {
+    let result = match fetch_with(client.clone(), url.clone(), operation, images).await {
         Err(error)
             if search
                 && is_local_search(&url)
@@ -578,7 +588,7 @@ pub(crate) async fn fetch(
                 start_local_searxng(&client)
                     .await
                     .context("로컬 SearXNG 연결 실패 후 자동 시작")?;
-                fetch_with(client, url, operation).await
+                fetch_with(client, url.clone(), operation, false).await
             }
             #[cfg(not(target_os = "linux"))]
             {
@@ -587,22 +597,31 @@ pub(crate) async fn fetch(
         }
         result => result,
     };
-    result.map_err(|e| {
-        if e.downcast_ref::<reqwest::Error>()
-            .is_some_and(|err| err.is_timeout())
-            || e.downcast_ref::<std::io::Error>()
-                .is_some_and(|err| err.kind() == std::io::ErrorKind::TimedOut)
-        {
-            e.context(agent_core::ToolFailure::Timeout)
-        } else if e
-            .downcast_ref::<reqwest::Error>()
-            .is_some_and(|err| err.is_connect())
-        {
-            e.context(agent_core::ToolFailure::Unavailable)
-        } else {
-            e
-        }
-    })
+    result
+        .map(|(text, image)| {
+            if let Some(image) = image
+                && let Ok(mut previews) = sources.images.lock()
+            {
+                previews.insert(url.to_string(), image);
+            }
+            text
+        })
+        .map_err(|e| {
+            if e.downcast_ref::<reqwest::Error>()
+                .is_some_and(|err| err.is_timeout())
+                || e.downcast_ref::<std::io::Error>()
+                    .is_some_and(|err| err.kind() == std::io::ErrorKind::TimedOut)
+            {
+                e.context(agent_core::ToolFailure::Timeout)
+            } else if e
+                .downcast_ref::<reqwest::Error>()
+                .is_some_and(|err| err.is_connect())
+            {
+                e.context(agent_core::ToolFailure::Unavailable)
+            } else {
+                e
+            }
+        })
 }
 
 #[cfg(target_os = "linux")]
@@ -687,7 +706,12 @@ pub(crate) async fn public_client(url: &Url) -> Result<Client> {
     let client = client_builder().resolve_to_addrs(&host, &ips).build()?;
     Ok(client)
 }
-async fn fetch_with(client: Client, url: Url, operation: Operation) -> Result<String> {
+async fn fetch_with(
+    client: Client,
+    url: Url,
+    operation: Operation,
+    images: bool,
+) -> Result<(String, Option<String>)> {
     let search = !matches!(
         operation,
         Operation::Original | Operation::KnowledgeOriginal
@@ -733,7 +757,7 @@ async fn fetch_with(client: Client, url: Url, operation: Operation) -> Result<St
     }
     let received = chrono::Utc::now();
     tokio::task::spawn_blocking(move || {
-        decode_document_mode(
+        let text = decode_document_mode(
             matches!(
                 operation,
                 Operation::KnowledgeOriginal | Operation::KnowledgeSearch
@@ -743,7 +767,23 @@ async fn fetch_with(client: Client, url: Url, operation: Operation) -> Result<St
             &mime,
             &buf,
             received,
-        )
+        )?;
+        let image = if images
+            && !search
+            && matches!(
+                mime.split(';')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "text/html" | "application/xhtml+xml"
+            ) {
+            preview::metadata(&url, std::str::from_utf8(&buf)?)
+        } else {
+            None
+        };
+        Ok((text, image))
     })
     .await?
 }

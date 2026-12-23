@@ -409,6 +409,11 @@ impl Desktop {
     }
 
     pub fn transcript(&self, cx: &mut Context<Self>) -> AnyElement {
+        // Layout can grow without an event (images, composer height, streaming).
+        // GPUI consumes the request once, when it knows the new content height.
+        if self.at_bottom() {
+            self.scroll.scroll_to_bottom();
+        }
         let feed = div()
             .id("timeline")
             .flex_1()
@@ -708,6 +713,7 @@ impl Desktop {
                                         .is_some_and(|e| e.seq == after)
                                     && this.page.newer(this.log.len())
                                 {
+                                    this.follow_latest = false;
                                     this.scroll = Default::default();
                                     cx.notify();
                                 }

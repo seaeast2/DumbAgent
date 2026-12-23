@@ -17,17 +17,27 @@ pub(crate) struct Server {
 }
 
 impl Server {
-    pub(crate) async fn start(exe: &Path, config: &Path) -> Result<(Self, String)> {
+    pub(crate) async fn start(
+        exe: &Path,
+        config: &Path,
+        llama_cpp: bool,
+    ) -> Result<(Self, String)> {
+        if llama_cpp {
+            ensure!(
+                exe.is_absolute() && config.is_absolute(),
+                "llama-server와 GGUF에 절대 경로를 지정하세요"
+            );
+        }
         let exe = std::path::absolute(exe)?;
         let config = std::path::absolute(config)?;
         ensure!(
             exe.is_file(),
-            "DumbRunner 실행 파일이 없습니다. {}",
+            "러너 실행 파일이 없습니다. {}",
             exe.display()
         );
         ensure!(
             config.is_file(),
-            "DumbRunner 설정 파일이 없습니다. {}",
+            "모델 또는 설정 파일이 없습니다. {}",
             config.display()
         );
 
@@ -37,26 +47,88 @@ impl Server {
             let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
             let address = listener.local_addr()?;
             let mut command = Command::new(&exe);
+            if llama_cpp {
+                // A managed server must not inherit other listeners, tunnels or tools
+                // configured for a standalone llama-server in the parent shell.
+                for (key, _) in std::env::vars_os() {
+                    if key
+                        .to_string_lossy()
+                        .to_ascii_uppercase()
+                        .starts_with("LLAMA_ARG_")
+                    {
+                        command.env_remove(key);
+                    }
+                }
+                command
+                    .arg("--alias")
+                    .arg(config.file_name().context("GGUF 파일명 누락")?);
+                command.arg("--model").arg(&config).args([
+                    "--cors-origins",
+                    "localhost",
+                    "--ctx-size",
+                    "16384",
+                    "--parallel",
+                    "1",
+                    "--reasoning",
+                    "off",
+                    "--offline",
+                    "--no-webui",
+                    "--no-slots",
+                    "--cache-ram",
+                    "0",
+                    "--log-colors",
+                    "off",
+                ]);
+            } else {
+                command.args(["serve", "--config"]).arg(&config);
+            }
             command
-                .args(["serve", "--config"])
-                .arg(&config)
                 .args(["--host", "127.0.0.1", "--port", &address.port().to_string()])
                 .current_dir(exe.parent().context("실행 파일 폴더가 없습니다")?)
                 .stdin(Stdio::null())
-                .stdout(Stdio::piped())
+                .stdout(if llama_cpp {
+                    Stdio::null()
+                } else {
+                    Stdio::piped()
+                })
                 .stderr(Stdio::piped())
                 .kill_on_drop(true);
+            #[cfg(target_os = "linux")]
+            if llama_cpp {
+                // kill_on_drop cannot run if the desktop crashes or is killed.
+                // Check for parent death during fork before the signal was armed.
+                let parent = std::process::id();
+                // SAFETY: Only direct system calls and errno handling between fork and exec.
+                unsafe {
+                    command.pre_exec(move || {
+                        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        if libc::getppid() as u32 != parent {
+                            return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+                        }
+                        Ok(())
+                    });
+                }
+            }
             #[cfg(windows)]
             command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
             drop(listener);
             let child = command
                 .spawn()
-                .with_context(|| format!("DumbRunner 기동 실패. {}", exe.display()))?;
+                .with_context(|| format!("로컬 러너 기동 실패. {}", exe.display()))?;
             let mut server = Self {
                 #[cfg(windows)]
-                _job: job_for(&child).context("DumbRunner 자식 프로세스 수명 설정 실패")?,
+                _job: job_for(&child).context("로컬 러너 자식 프로세스 수명 설정 실패")?,
                 child,
             };
+            if llama_cpp {
+                let endpoint = format!("http://{address}");
+                timeout(Duration::from_secs(180), server.await_llama(&endpoint))
+                    .await
+                    .context("llama-server 모델 로딩 시간 초과")??;
+                return Ok((server, endpoint));
+            }
             let banner = format!("DumbRunner listening on {address}");
             let startup = timeout(Duration::from_secs(20), server.await_banner(&banner))
                 .await
@@ -68,6 +140,38 @@ impl Server {
             }
         }
         bail!("DumbRunner에 사용할 수 있는 포트가 없습니다")
+    }
+
+    // llama-server announces the bound address on stderr after loading the GGUF.
+    async fn await_llama(&mut self, endpoint: &str) -> Result<()> {
+        let stderr = self.child.stderr.take().context("llama-server 로그 누락")?;
+        let mut reader = BufReader::new(stderr);
+        let expected = format!("listening on {endpoint}");
+        let mut line = Vec::new();
+        let mut last = String::new();
+        while (&mut reader)
+            .take(16384)
+            .read_until(b'\n', &mut line)
+            .await?
+            != 0
+        {
+            let text = String::from_utf8_lossy(&line);
+            if text.trim_end().ends_with(&expected) {
+                self.check_alive()?;
+                tokio::spawn(async move {
+                    let _ = tokio::io::copy(&mut reader, &mut tokio::io::sink()).await;
+                });
+                return Ok(());
+            }
+            if !text.trim().is_empty() {
+                last = text.trim().chars().take(512).collect();
+            }
+            line.clear();
+        }
+        bail!(
+            "llama-server 시작 확인 실패 ({}). {last}",
+            self.child.wait().await?
+        )
     }
 
     async fn await_banner(&mut self, expected: &str) -> Result<()> {
@@ -106,7 +210,7 @@ impl Server {
 
     pub(crate) fn check_alive(&mut self) -> Result<()> {
         if let Some(status) = self.child.try_wait()? {
-            bail!("DumbRunner가 종료되었습니다 ({status})");
+            bail!("로컬 러너가 종료되었습니다 ({status})");
         }
         Ok(())
     }
@@ -128,7 +232,7 @@ fn job_for(child: &Child) -> Result<std::os::windows::io::OwnedHandle> {
     };
     let process = child
         .raw_handle()
-        .context("DumbRunner가 기동 중에 종료되었습니다")?;
+        .context("로컬 러너가 기동 중에 종료되었습니다")?;
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     // SAFETY: Own the fresh, non-null job handle exactly once. The child is

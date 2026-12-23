@@ -109,6 +109,22 @@ pub fn trim(log: &mut [Event]) {
     }
 }
 
+pub(super) fn attach_source_photo(log: &mut [Event], seq: u64, url: &str, photo: Photo) {
+    let Some(Event { data: EventData::AnswerReady { presentation: Some(p), .. }, .. }) =
+        log.iter_mut().rev().find(|event| event.seq == seq) else { return };
+    if p.photos.len() >= 8 { return; }
+    let index = p.photos.len();
+    for card in &mut p.sources {
+        if card.image_url.as_deref() == Some(url) && card.photo_index.is_none() {
+            card.photo_index = Some(index);
+        }
+    }
+    if p.sources.iter().any(|c| c.photo_index == Some(index)) {
+        p.photos.push(photo);
+        trim(log);
+    }
+}
+
 fn save(path: &Path, data: &[u8], replace: bool) -> Result<()> {
     let parent = path.parent().context("저장 폴더가 없습니다.")?;
     for part in parent.ancestors() {
@@ -337,7 +353,10 @@ impl Desktop {
         let seq = event.seq;
         let mut cards = column().mt(px(10.)).gap(px(8.));
         let mut tiles = row().flex_wrap();
+        let mut has_tiles = false;
         for (index, photo) in p.photos.iter().enumerate() {
+            if p.sources.iter().any(|c| c.photo_index == Some(index)) { continue; }
+            has_tiles = true;
             let key = Key {
                 seq,
                 index,
@@ -373,7 +392,7 @@ impl Desktop {
                     ),
             );
         }
-        if !p.photos.is_empty() {
+        if has_tiles {
             cards = cards.child(tiles);
         }
         for (i, source) in p.sources.iter().enumerate() {
@@ -426,13 +445,20 @@ impl Desktop {
                                     })),
                             ),
                     )
-                    .child(div().text_color(rgb(TEXT)).truncate().child(title))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(rgb(SUB))
-                            .child(source.excerpt.clone()),
-                    )
+                    .child(row().items_start().gap(px(12.))
+                        .when_some(source.photo_index.filter(|&idx| p.photos.get(idx).is_some_and(|p| p.bytes.is_some())), |row, index| {
+                            let key = Key {seq, index, large:false};
+                            row.child(div().id(("source-photo", seq as usize * 10 + i))
+                                .w(px(132.)).h(px(132.)).flex_shrink_0().cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| this.open_photo(seq,index,window,cx)))
+                                .child(self.picture(key, cx)))
+                        })
+                        .child(column().flex_1().min_w(px(0.)).gap(px(5.))
+                            .child(div().text_color(rgb(TEXT)).truncate().child(title))
+                            .child(div().text_size(px(13.)).text_color(rgb(SUB)).child(source.excerpt.clone()))
+                            .when_some(source.photo_index.and_then(|_| source.image_url.as_deref()).and_then(|u| url::Url::parse(u).ok()), |col, url| {
+                                col.child(label(format!("대표 이미지 · {}", url.host_str().unwrap_or(""))).truncate())
+                            })))
                     .child(label(format!("조회 · {}", source.at))),
             );
         }

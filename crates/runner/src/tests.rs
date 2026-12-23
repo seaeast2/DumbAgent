@@ -411,3 +411,81 @@ async fn decision_grammar_requires_an_advertised_text_model() {
         assert_eq!(reply.unwrap().stats.unwrap()["decision_format"], expected);
     }
 }
+
+#[tokio::test]
+async fn llama_server_uses_slot_context_and_only_standard_json() {
+    for metadata in [true, false] {
+        let mock = Mock::new().await;
+        let mut cfg = mock.config();
+        cfg.llama_cpp = true;
+        cfg.features = Features {
+            native_tools: true,
+            structured_output: true,
+            stream_text: true,
+            prefix_cache: true,
+        };
+        let (runner, _) = tokio::join!(Runner::connect(cfg), async {
+            mock.reply("GET /health", 200, json!({"status":"ok"})).await;
+            let mut entry =
+                json!({"id":"local","owned_by":"llamacpp","meta":{"n_ctx_train":131072}});
+            if metadata {
+                entry["meta"]["n_ctx"] = json!(8192);
+            }
+            mock.reply("GET /v1/models", 200, json!({"data":[entry]}))
+                .await;
+            if !metadata {
+                mock.reply(
+                    "GET /props",
+                    200,
+                    json!({"default_generation_settings":{"n_ctx":8192}}),
+                )
+                .await;
+            }
+        });
+        let runner = runner.unwrap();
+        assert_eq!(runner.info().context, 8192);
+        assert_eq!(runner.info().backend, "llama.cpp");
+        assert_eq!(runner.features(), &Features::default());
+        let mut answer = completion(r#"{"ok":true}"#, "stop");
+        answer["timings"] = json!({"predicted_per_second":50.0,"predicted_ms":60.0});
+        answer["choices"][0]["message"]["reasoning_content"] = json!("private");
+        let (reply, body) = tokio::join!(
+            runner.generate(request(), CancellationToken::new()),
+            mock.reply(CHAT, 200, answer)
+        );
+        let reply = reply.unwrap();
+        assert_eq!(reply.text, r#"{"ok":true}"#);
+        assert_eq!(reply.stats.unwrap()["decode_tps"], 50.0);
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["response_format"], json!({"type":"json_object"}));
+        assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
+        assert!(
+            !body
+                .as_object()
+                .unwrap()
+                .keys()
+                .any(|k| k.starts_with("dr_"))
+        );
+        runner.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn llama_server_rejects_incorrect_server_and_model() {
+    for (owner, id) in [("other", "local"), ("llamacpp", "different")] {
+        let mock = Mock::new().await;
+        let mut cfg = mock.config();
+        cfg.llama_cpp = true;
+        cfg.model = Some("local".into());
+        let (runner, _) = tokio::join!(Runner::connect(cfg), async {
+            mock.reply("GET /health", 200, json!({"status":"ok"})).await;
+            mock.reply(
+                "GET /v1/models",
+                200,
+                json!({"data":[{"id":id,"owned_by":owner,"meta":{"n_ctx":4096}}]}),
+            )
+            .await;
+        });
+        assert!(runner.is_err());
+    }
+}

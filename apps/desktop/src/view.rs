@@ -346,8 +346,7 @@ impl Desktop {
                         .text_color(rgb(MINT))
                         .child(label)
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.page.latest(this.log.len());
-                            this.scroll.scroll_to_bottom();
+                            this.jump_latest();
                             if this.question.is_some() {
                                 window.focus(&this.composer.focus_handle(cx), cx);
                             }
@@ -467,6 +466,8 @@ impl Desktop {
                     .child(badge("LOCAL", MINT, TINT))
                     .child(label(if self.config.runner.endpoint.is_some() {
                         "기존 서버 연결 방식"
+                    } else if self.config.runner.llama_cpp {
+                        "llama.cpp 직접 실행 방식"
                     } else {
                         "DumbRunner 직접 실행 방식"
                     })),

@@ -64,6 +64,8 @@ pub struct Config {
     pub knowledge_engine: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub rich_content: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub web_images: bool,
     pub web_cache_days: u16,
     pub search_endpoint: Option<String>,
     pub claude_md: bool,
@@ -104,6 +106,7 @@ impl Default for Config {
             agent_loop: false,
             knowledge_engine: false,
             rich_content: false,
+            web_images: false,
             web_cache_days: 0,
             search_endpoint: None,
             claude_md: false,
@@ -422,7 +425,8 @@ impl Runtime {
                     Mode::Edit => "edit",
                 }
             };
-        if self.config.runner.model.is_none()
+        if !self.config.runner.llama_cpp
+            && self.config.runner.model.is_none()
             && self.config.runner.endpoint.is_none()
             && let Some(cell) = self.profiles.get(purpose)
         {

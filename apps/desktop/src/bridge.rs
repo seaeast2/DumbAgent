@@ -147,6 +147,12 @@ pub enum Update {
     Delta(String),
     Terminal(String),
     Event(Event),
+    SourcePhoto {
+        session: String,
+        seq: u64,
+        url: String,
+        photo: agent_core::Photo,
+    },
     Failed(String),
     Idle,
 }
@@ -687,6 +693,7 @@ async fn forward_turn(
     send(Update::Specs(runtime.specs())).await?;
     send(Update::ModelInfo(runtime.model_info())).await?;
     let mut cancelled = false;
+    let mut requested = std::collections::HashSet::new();
     let stop = runtime.desktop_stop().unwrap_or_default();
     let armed = !stop.is_cancelled();
     loop {
@@ -721,7 +728,38 @@ async fn forward_turn(
                     agent_core::EventData::ModelFinished { .. } | agent_core::EventData::UserInput { .. } => while handle.deltas.try_recv().is_ok() {},
                     _ => {}
                 }
+                let seq = event.seq;
+                let mut cards = Vec::new();
+                if runtime.config.web && runtime.config.rich_content && runtime.config.web_images
+                    && let agent_core::EventData::AnswerReady { presentation: Some(p), .. } = &event.data
+                {
+                    for source in &p.sources {
+                        if requested.len() >= 3 { break; }
+                        if let Some(url) = &source.image_url && requested.insert(url.clone()) {
+                            cards.push(source.clone());
+                        }
+                    }
+                }
                 cursor.live(runtime, event, tx).await?;
+                // Only live answers can issue requests. Never block text delivery on the CDN.
+                for card in cards {
+                    let tx = tx.clone();
+                    let config = runtime.config.clone();
+                    let session = handle.session_id.clone();
+                    let cancel = token.clone();
+                    tokio::spawn(async move {
+                        tokio::select! {
+                            biased;
+                            _ = cancel.cancelled() => (),
+                            _ = tx.closed() => (),
+                            result = config.source_photo(&card) => {
+                                if let (Ok(photo), Some(url)) = (result, card.image_url) {
+                                    let _ = tx.send(Update::SourcePhoto { session, seq, url, photo }).await;
+                                }
+                            }
+                        }
+                    });
+                }
             }
         }
     }

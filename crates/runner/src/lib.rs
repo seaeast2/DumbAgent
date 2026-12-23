@@ -36,6 +36,10 @@ pub struct RunnerProfile {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RunnerConfig {
+    /// Keep the native executable and JSON catalog intact when switching engines.
+    pub llama_cpp: bool,
+    pub llama_server: PathBuf,
+    pub llama_gguf: PathBuf,
     pub exe: PathBuf,
     pub config: PathBuf,
     /// Some means attach only. Never launch or stop a user-managed server.
@@ -50,7 +54,8 @@ impl RunnerConfig {
     /// profile when the user explicitly selected a model or attached endpoint.
     pub fn for_task(&self, task: &str) -> Self {
         let mut selected = self.clone();
-        if self.model.is_none()
+        if !self.llama_cpp
+            && self.model.is_none()
             && self.endpoint.is_none()
             && let Some(profile) = self.profiles.get(task)
         {
@@ -93,6 +98,9 @@ impl Default for RunnerConfig {
             (exe, config)
         };
         Self {
+            llama_cpp: false,
+            llama_server: PathBuf::new(),
+            llama_gguf: PathBuf::new(),
             exe,
             config,
             endpoint: None,
@@ -118,6 +126,7 @@ pub struct RunnerModel {
 }
 
 pub struct Runner {
+    llama_cpp: bool,
     client: Client,
     endpoint: String,
     models: Vec<RunnerModel>,
@@ -145,10 +154,20 @@ impl Runner {
             .connect_timeout(Duration::from_secs(3))
             .build()?;
         let start = Instant::now();
+        let llama_cpp = config.llama_cpp;
         let (server, endpoint) = match config.endpoint {
             Some(addr) => (None, protocol::loopback(&addr)?),
+            None if llama_cpp => {
+                let (child, endpoint) =
+                    Server::start(&config.llama_server, &config.llama_gguf, true)
+                        .await
+                        .context(
+                            "llama.cpp 기동 실패. llama-server 실행 파일과 GGUF 경로를 확인하세요.",
+                        )?;
+                (Some(child), endpoint)
+            }
             None => {
-                let (child, endpoint) = Server::start(&config.exe, &config.config)
+                let (child, endpoint) = Server::start(&config.exe, &config.config, false)
                     .await
                     .context("DumbRunner 기동 실패. Ubuntu에서는 런타임 라이브러리를 확인하거나 CPU 전용 패키지를 사용하세요. 설정에서 실행 파일과 모델 설정 경로를 확인하세요. CLI에서는 --runner와 --runner-config 또는 이미 실행 중인 로컬 서버의 --endpoint를 지정하세요.")?;
                 (Some(child), endpoint)
@@ -157,16 +176,20 @@ impl Runner {
         let startup_ms = server.as_ref().map(|_| start.elapsed().as_millis() as u64);
         let (models, connection_ms, discovery_ms) = timeout(
             Duration::from_secs(10),
-            protocol::discover(&client, &endpoint),
+            protocol::discover(&client, &endpoint, llama_cpp),
         )
         .await
-        .context("DumbRunner 상태 확인 시간 초과")??;
+        .context("로컬 서버 상태 확인 시간 초과")??;
         let info = protocol::choose(&models, config.model.as_deref())?;
-        let (mut features, native_sse) =
-            config.features.negotiate(&client, &endpoint, &info).await?;
+        let (mut features, native_sse) = if llama_cpp {
+            (Features::default(), false)
+        } else {
+            config.features.negotiate(&client, &endpoint, &info).await?
+        };
         // External servers can outlive local data deletion.
         features.prefix_cache &= server.is_some();
         Ok(Self {
+            llama_cpp,
             client,
             endpoint,
             models,
@@ -231,7 +254,7 @@ impl Runner {
     ) -> Result<String> {
         ensure!(
             !self.stopped.is_cancelled() && !cancel.is_cancelled(),
-            "DumbRunner 진단 취소"
+            "로컬 러너 진단 취소"
         );
         let launch = self.startup_ms.map_or_else(
             || "기존 서버".to_owned(),
@@ -242,8 +265,13 @@ impl Runner {
             .iter()
             .find(|m| m.id == self.info.id)
             .context("모델 발견 실패")?;
+        let engine = if self.llama_cpp {
+            "llama.cpp"
+        } else {
+            "DumbRunner"
+        };
         let mut report = format!(
-            "DumbRunner {launch} {} · 연결 {}ms · 목록 {}ms · 모델 {} · 요청 backend={} · context={} · speech={} · vision={} · 가중치 파일 있음 · {} · 기능 {} · 도구 SSE={} · 기본 시험 180초 / 일반 턴 1800초",
+            "{engine} {launch} {} · 연결 {}ms · 목록 {}ms · 모델 {} · 요청 backend={} · context={} · speech={} · vision={} · 가중치 파일 있음 · {} · 기능 {} · 도구 SSE={} · 기본 시험 180초 / 일반 턴 1800초",
             self.endpoint,
             self.connection_ms,
             self.discovery_ms,
@@ -326,15 +354,15 @@ impl Runner {
     ) -> Result<T> {
         tokio::select! {
             biased;
-            _ = self.stopped.cancelled() => bail!("DumbRunner 연결이 닫혔습니다"),
-            _ = cancel.cancelled() => bail!("DumbRunner 요청 취소"),
+            _ = self.stopped.cancelled() => bail!("로컬 러너 연결이 닫혔습니다"),
+            _ = cancel.cancelled() => bail!("로컬 러너 요청 취소"),
             result = async {
                 let _slot = self.queue.lock().await;
-                ensure!(!self.out_of_memory.load(Ordering::Relaxed),"DumbRunner 메모리 부족으로 큐 중지. 문맥을 줄이거나 CPU 프로필을 선택하고 다시 연결하세요");
+                ensure!(!self.out_of_memory.load(Ordering::Relaxed),"로컬 러너 메모리 부족으로 큐 중지. 문맥을 줄이거나 CPU 프로필을 선택하고 다시 연결하세요");
                 if let Some(server) = self.server.lock().await.as_mut() {
                     server.check_alive()?;
                 }
-                let result=timeout(Duration::from_secs(1810), operation).await.context("DumbRunner 추론 시간 초과")?;
+                let result=timeout(Duration::from_secs(1810), operation).await.context("로컬 러너 추론 시간 초과")?;
                 if let Err(err)=&result && err.downcast_ref::<protocol::MemoryLimit>().is_some() {
                     self.out_of_memory.store(true,Ordering::Relaxed);
                 }

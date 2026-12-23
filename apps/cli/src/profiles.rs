@@ -12,6 +12,7 @@ fn selection(startup: &RunnerConfig, name: &str) -> Result<RunnerConfig> {
         "등록되지 않은 프로필입니다. /profile 명령으로 목록을 확인하세요."
     );
     let mut config = startup.clone();
+    config.llama_cpp = false;
     config.model = None;
     config.endpoint = None;
     let mut picked = config.for_task(name);
@@ -49,6 +50,11 @@ impl Client {
             Some(url) => format!(
                 "기존 서버 연결 {} · 서버를 재시작하지 않습니다.",
                 agent_core::redact(url)
+            ),
+            None if runner.llama_cpp => format!(
+                "llama.cpp · {} · {}",
+                runner.llama_server.display(),
+                runner.llama_gguf.display()
             ),
             None => format!(
                 "로컬 재시작 · {} · {} · 가중치를 다시 읽어 수십 초 이상 걸릴 수 있습니다.",

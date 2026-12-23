@@ -188,6 +188,7 @@ struct Desktop {
     expanded: bool,
     activity_overrides: std::collections::HashSet<String>,
     scroll: ScrollHandle,
+    follow_latest: bool,
     composer: Entity<Input>,
     submitted: Option<String>,
     #[cfg(target_os = "linux")]
@@ -329,6 +330,7 @@ impl Desktop {
             expanded: false,
             activity_overrides: Default::default(),
             scroll: ScrollHandle::default(),
+            follow_latest: true,
             composer,
             submitted: None,
             #[cfg(target_os = "linux")]
@@ -524,8 +526,7 @@ impl Desktop {
                 self.reset();
                 self.session = Some(id);
                 self.log = events;
-                self.page.latest(self.log.len());
-                self.scroll.scroll_to_bottom();
+                self.jump_latest();
             }
             Update::Diagnosis(report) => self.diagnosis = Some(report),
             Update::ModelInfo(info) => self.model_info = info,
@@ -548,6 +549,7 @@ impl Desktop {
                 });
             }
             Update::Started(id, turn, control) => {
+                self.jump_latest();
                 self.active_turn = Some(turn);
                 self.stream.clear();
                 self.session = Some(id);
@@ -579,6 +581,20 @@ impl Desktop {
                 ));
             }
             Update::Event(event) => self.record(event, true),
+            Update::SourcePhoto {
+                session,
+                seq,
+                url,
+                photo,
+            } => {
+                if self.config.web
+                    && self.config.web_images
+                    && self.config.rich_content
+                    && self.session.as_ref() == Some(&session)
+                {
+                    rich::attach_source_photo(&mut self.log, seq, &url, photo);
+                }
+            }
             Update::Failed(_) if self.page.abandoned_detail() => (),
             #[cfg(target_os = "linux")]
             Update::Failed(_)
@@ -621,8 +637,14 @@ impl Desktop {
         cx.notify();
     }
 
+    fn jump_latest(&mut self) {
+        self.page.latest(self.log.len());
+        self.follow_latest = true;
+        self.scroll.scroll_to_bottom();
+    }
+
     fn at_bottom(&self) -> bool {
-        self.page.following(self.log.len()) && self.at_page_bottom()
+        self.follow_latest && self.page.following(self.log.len())
     }
 
     fn at_page_bottom(&self) -> bool {
@@ -630,7 +652,9 @@ impl Desktop {
     }
 
     fn acknowledge_page(&mut self, cx: &mut Context<Self>) {
-        if self.at_page_bottom() && self.page.read_to_end() {
+        let bottom = self.at_page_bottom();
+        self.follow_latest = bottom && self.page.at_latest(self.log.len());
+        if bottom && self.page.read_to_end() {
             cx.notify();
         }
     }
@@ -821,6 +845,7 @@ impl Desktop {
         self.import = None;
         self.sidebar_open = false;
         self.scroll = ScrollHandle::default();
+        self.follow_latest = true;
         self.pane = Pane::Closed;
         self.attachment = None;
         self.mode = Mode::ReadOnly;
@@ -930,12 +955,14 @@ impl Desktop {
                 control.steer(prompt);
                 self.status = "추가 지시 전달 중".into();
             }
+            self.jump_latest();
             self.draft("", window, cx);
             self.attachment = None;
             cx.notify();
         } else if !self.ready {
             self.settings(cx);
         } else if !self.busy() {
+            self.jump_latest();
             self.submitted = Some(self.composer.read(cx).text().to_owned());
             let request = if self.config.rich_content
                 && let Some(path) = self.attachment.as_ref().filter(|p| rich::supported(p))

@@ -13,13 +13,20 @@ use std::{
 use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
 
 #[derive(Parser)]
-#[command(name = "dumbagent", version, about = "DumbRunner 로컬 에이전트")]
+#[command(
+    name = "dumbagent",
+    version,
+    about = "DumbRunner / llama.cpp 로컬 에이전트"
+)]
 struct Options {
     #[command(subcommand)]
     action: Command,
     #[arg(long, global = true)]
     workspace: Option<PathBuf>,
-    /// Use a running loopback server instead of launching DumbRunner.
+    /// Use llama.cpp with --runner <llama-server> --runner-config <model.gguf> or --endpoint.
+    #[arg(long, global = true)]
+    llama_cpp: bool,
+    /// Use a running loopback server instead of launching a process.
     #[arg(long, global = true, conflicts_with = "runner")]
     endpoint: Option<String>,
     #[arg(long, global = true)]
@@ -521,6 +528,9 @@ async fn run(opts: Options) -> Result<u8> {
             .arg(if opts.edit { "edit" } else { "read" })
             .arg(type_text.as_deref().unwrap_or_default())
             .arg(goal);
+        if opts.llama_cpp {
+            cmd.arg("--llama-cpp");
+        }
         if let Some(path) = &opts.runner_config {
             cmd.arg("--runner-config").arg(path.canonicalize()?);
         }
@@ -539,7 +549,9 @@ async fn run(opts: Options) -> Result<u8> {
         return data::run(action);
     }
     let mut config = Config::load()?;
-    if opts.knowledge_engine { config.knowledge_engine = true; }
+    if opts.knowledge_engine {
+        config.knowledge_engine = true;
+    }
     if (opts.agent_loop || opts.knowledge_engine)
         && matches!(
             &opts.action,
@@ -566,14 +578,37 @@ async fn run(opts: Options) -> Result<u8> {
     {
         config.runner.features.stream_text = true;
     }
+    if opts.llama_cpp
+        || opts.runner.is_some()
+        || opts.runner_config.is_some()
+        || opts.endpoint.is_some()
+    {
+        if config.runner.llama_cpp != opts.llama_cpp {
+            config.runner.model = None;
+            config.runner.endpoint = None;
+        }
+        config.runner.llama_cpp = opts.llama_cpp;
+    }
     if let Some(exe) = opts.runner {
-        config.runner.exe = exe.canonicalize().context("DumbRunner 실행 파일을 찾을 수 없습니다. --runner와 --runner-config 경로를 확인하거나 실행 중인 로컬 서버의 --endpoint를 지정하세요.")?;
+        let path = exe
+            .canonicalize()
+            .context("DumbRunner 또는 llama-server 실행 파일을 찾을 수 없습니다. --runner와 --runner-config 경로를 확인하거나 실행 중인 로컬 서버의 --endpoint를 지정하세요.")?;
+        if opts.llama_cpp {
+            config.runner.llama_server = path;
+        } else {
+            config.runner.exe = path;
+        }
         config.runner.endpoint = None;
     }
     if let Some(path) = opts.runner_config {
-        config.runner.config = path
+        let path = path
             .canonicalize()
-            .context("DumbRunner 모델 설정 파일의 --runner-config 경로를 확인하세요.")?
+            .context("--runner-config 경로를 확인하세요.")?;
+        if opts.llama_cpp {
+            config.runner.llama_gguf = path;
+        } else {
+            config.runner.config = path;
+        }
     }
     if let Some(endpoint) = opts.endpoint {
         config.runner.endpoint = Some(endpoint)

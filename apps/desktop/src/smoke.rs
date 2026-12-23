@@ -221,6 +221,27 @@ pub fn run(
                     }
                     40 if !app.busy() && app.rich.loaded(false)==1 => {
                         eprintln!("GPUI temporary photo ready in {:?}",switched.elapsed());
+                        // Exercise the same late delivery as a CDN without network access.
+                        let image = "https://cdn.example.org/album.png".to_owned();
+                        let (seq, photo) = app.log.iter_mut().find_map(|event| {
+                            let EventData::AnswerReady { presentation: Some(p), .. } = &mut event.data else { return None };
+                            p.sources.push(agent_core::SourceCard {
+                                url: "https://music.example.org/album".into(),
+                                title: "앨범 · 미리보기 시험".into(),
+                                excerpt: "발매일과 대표곡을 확인한 원문입니다.".into(),
+                                at: "2026-12-23".into(), verified: true, image_url: Some(image.clone()), photo_index: None,
+                            });
+                            Some((event.seq,p.photos[0].clone()))
+                        }).unwrap();
+                        app.config.web=true;
+                        app.config.web_images=true;
+                        app.receive(crate::Update::SourcePhoto {session:app.session.clone().unwrap(),seq,url:image,photo},window,cx);
+                        stage=42;
+                    }
+                    42 if app.rich.loaded(false)==2 && app.at_page_bottom() => {
+                        eprintln!("GPUI web card thumbnail loaded inline");
+                        app.config.web=false;
+                        app.config.web_images=false;
                         app.choose_session(app.session.clone().unwrap(),cx);
                         stage=41;
                     }
@@ -343,9 +364,26 @@ pub fn run(
                             switch_samples.sort_unstable();
                             let scope = if long_history { "2 x 10000 events, 100 deferred per page" } else { "two short sessions" };
                             eprintln!("GPUI {scope} · visible={} · scale={} · n=20 · input-to-paint p95 {:?} · switch-to-paint p95 {:?}",window.is_visible(),window.scale_factor(),input_samples[18],switch_samples[18]);
-                            app.settings(cx);
-                            stage=7;
+                            if long_history {
+                                app.request(crate::Request::Earlier(target.clone(),app.log[0].seq),"earlier",cx);
+                                stage=50;
+                            } else {
+                                app.settings(cx);
+                                stage=7;
+                            }
                         }
+                    }
+                    50 if !app.busy() && !app.page.at_latest(app.log.len()) => {
+                        app.mode=Mode::ReadOnly;
+                        app.draft("/tool list_files {}",window,cx);
+                        app.submit(window,cx);
+                        stage=51;
+                    }
+                    51 if !app.busy() && app.log.last().is_some_and(|e| e.seq>EVENTS)
+                        && app.page.following(app.log.len()) && app.at_page_bottom() => {
+                        eprintln!("GPUI submit from earlier history reached latest page and bottom");
+                        app.settings(cx);
+                        stage=7;
                     }
                     7 if app.setup.is_some() => {
                         outcome.set(true);

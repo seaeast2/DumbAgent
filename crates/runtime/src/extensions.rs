@@ -195,6 +195,10 @@ impl Tools {
 
 #[async_trait]
 impl ToolExecutor for Tools {
+    fn source_image(&self, page: &str) -> Option<String> {
+        self.0.sources.images.lock().ok()?.get(page).cloned()
+    }
+
     fn file_digest(&self, path: &str) -> Option<String> {
         self.0.local.file_digest(path)
     }
@@ -579,7 +583,7 @@ impl Tools {
                 tokio::select! {
                     biased;
                     _=cancel.cancelled()=>anyhow::bail!("취소됨"),
-                    data=web::fetch(&self.0.sources, url, operation)=>data?,
+                    data=web::fetch_with_images(&self.0.sources, url, operation, cfg.rich_content && cfg.web_images)=>data?,
                 }
             }
             Extra::Analyze { path, .. } | Extra::Transcribe { path } => {

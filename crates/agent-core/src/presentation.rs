@@ -33,6 +33,11 @@ pub struct SourceCard {
     pub excerpt: String,
     pub at: String,
     pub verified: bool,
+    // Live only. Replaying a saved card must never initiate network access.
+    #[serde(skip)]
+    pub image_url: Option<String>,
+    #[serde(skip)]
+    pub photo_index: Option<usize>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Presentation {
@@ -133,6 +138,8 @@ impl Presentation {
                         ),
                         at: prompt::clipped(data["retrieved_at"].as_str().unwrap_or(""), 48),
                         verified: false,
+                        image_url: None,
+                        photo_index: None,
                     });
                 }
             }
@@ -155,6 +162,8 @@ impl Presentation {
                     title,
                     excerpt: prompt::clipped(&redact(quote), 360),
                     verified: true,
+                    image_url: None,
+                    photo_index: None,
                 });
             }
             if sources.is_empty() {

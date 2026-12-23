@@ -330,3 +330,41 @@ fn scoped_change_requires_the_same_project_request_and_snapshot() {
     );
     assert_eq!(content(&other.root), original);
 }
+
+#[test]
+fn llama_selection_preserves_the_native_catalog_and_uses_explicit_paths() {
+    let p = Project::new();
+    let initial = &p.lines(&["config", "--json"], 0)[0]["runner"];
+    assert_eq!(initial["llama_cpp"], false);
+    for file in ["llama-server", "모델.gguf"] {
+        std::fs::write(p.root.join(file), "").unwrap();
+    }
+    let cfg = &p.lines(
+        &[
+            "--llama-cpp",
+            "--runner",
+            "llama-server",
+            "--runner-config",
+            "모델.gguf",
+            "config",
+            "--save",
+            "--json",
+        ],
+        0,
+    )[0]["runner"];
+    assert_eq!(cfg["llama_cpp"], true);
+    assert_eq!(cfg["exe"], initial["exe"]);
+    assert_eq!(cfg["config"], initial["config"]);
+    assert_eq!(
+        cfg["llama_server"],
+        json!(p.root.join("llama-server").canonicalize().unwrap())
+    );
+    assert_eq!(
+        cfg["llama_gguf"],
+        json!(p.root.join("모델.gguf").canonicalize().unwrap())
+    );
+    assert_eq!(p.lines(&["config", "--json"], 0)[0]["runner"], *cfg);
+    let native = &p.lines(&["--runner", "config.rs", "config", "--json"], 0)[0]["runner"];
+    assert_eq!(native["llama_cpp"], false);
+    assert_eq!(native["llama_gguf"], cfg["llama_gguf"]);
+}

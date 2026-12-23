@@ -16,13 +16,13 @@ pub(crate) struct MemoryLimit;
 
 impl std::fmt::Display for MemoryLimit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("DumbRunner HTTP 503 out_of_memory. 메모리 부족으로 큐 중지. 문맥 축소 또는 CPU 프로필 변경 후 다시 연결하세요")
+        f.write_str("로컬 러너 HTTP 503 out_of_memory. 메모리 부족으로 큐 중지. 문맥 축소 또는 CPU 프로필 변경 후 다시 연결하세요")
     }
 }
 impl std::error::Error for MemoryLimit {}
 
 pub(crate) fn loopback(input: &str) -> Result<String> {
-    let url = Url::parse(input).context("DumbRunner 주소에 http://와 포트를 지정하세요")?;
+    let url = Url::parse(input).context("로컬 러너 주소에 http://와 포트를 지정하세요")?;
     ensure!(
         url.scheme() == "http"
             && url.username().is_empty()
@@ -31,13 +31,13 @@ pub(crate) fn loopback(input: &str) -> Result<String> {
             && url.query().is_none()
             && url.fragment().is_none()
             && url.port() != Some(0),
-        "DumbRunner는 경로·인증 정보가 없는 로컬 HTTP 주소만 허용합니다"
+        "로컬 러너는 경로·인증 정보가 없는 로컬 HTTP 주소만 허용합니다"
     );
     // Pin localhost to a literal, regardless of DNS and the hosts file.
     let host = match url.host_str() {
         Some("127.0.0.1" | "localhost") => "127.0.0.1",
         Some("[::1]") => "[::1]",
-        _ => bail!("DumbRunner는 127.0.0.1 또는 [::1]에서만 연결할 수 있습니다"),
+        _ => bail!("로컬 러너는 127.0.0.1 또는 [::1]에서만 연결할 수 있습니다"),
     };
     Ok(format!("http://{host}:{}", url.port().unwrap_or(80)))
 }
@@ -49,7 +49,7 @@ pub(crate) async fn response(mut reply: Response) -> Result<Value> {
     while let Some(chunk) = reply.chunk().await? {
         ensure!(
             body.len() + chunk.len() <= MAX_BODY,
-            "DumbRunner 응답이 너무 큽니다"
+            "로컬 러너 응답이 너무 큽니다"
         );
         body.extend_from_slice(&chunk);
     }
@@ -61,14 +61,15 @@ pub(crate) async fn response(mut reply: Response) -> Result<Value> {
             return Err(MemoryLimit.into());
         }
         let message = error["error"]["message"].as_str().unwrap_or_default();
-        bail!("DumbRunner HTTP {status} {code} {message}");
+        bail!("로컬 러너 HTTP {status} {code} {message}");
     }
-    parsed.context("DumbRunner JSON 응답이 올바르지 않습니다")
+    parsed.context("로컬 러너 JSON 응답이 올바르지 않습니다")
 }
 
 pub(crate) async fn discover(
     client: &Client,
     endpoint: &str,
+    llama_cpp: bool,
 ) -> Result<(Vec<RunnerModel>, u64, u64)> {
     let start = Instant::now();
     let health = response(
@@ -76,12 +77,12 @@ pub(crate) async fn discover(
             .get(format!("{endpoint}/health"))
             .send()
             .await
-            .context("DumbRunner 연결 실패")?,
+            .context("로컬 러너 연결 실패")?,
     )
     .await?;
     ensure!(
-        health["status"] == "ok" && health["ready"] == true,
-        "DumbRunner 서버가 준비되지 않았습니다"
+        health["status"] == "ok" && (llama_cpp || health["ready"] == true),
+        "로컬 러너 서버가 준비되지 않았습니다"
     );
     let connected = start.elapsed().as_millis() as u64;
     let start = Instant::now();
@@ -90,10 +91,35 @@ pub(crate) async fn discover(
             .get(format!("{endpoint}/v1/models"))
             .send()
             .await
-            .context("DumbRunner 모델 발견 실패")?,
+            .context("로컬 러너 모델 발견 실패")?,
     )
     .await?;
-    let models = parse_registry(&registry["data"])?;
+    let models = if llama_cpp {
+        let data = registry["data"]
+            .as_array()
+            .context("llama.cpp 모델 목록 누락")?;
+        let [entry] = data.as_slice() else {
+            bail!("단일 GGUF를 로드한 llama-server가 필요합니다");
+        };
+        ensure!(
+            entry["owned_by"] == "llamacpp",
+            "llama.cpp 서버를 확인하세요"
+        );
+        // Use the running slot size, never the model's training context.
+        let context = match entry["meta"]["n_ctx"].as_u64() {
+            Some(size) => size,
+            None => {
+                let props = response(client.get(format!("{endpoint}/props")).send().await?).await?;
+                props["default_generation_settings"]["n_ctx"]
+                    .as_u64()
+                    .context("llama.cpp 문맥 크기 누락")?
+            }
+        };
+        parse_registry(&json!([{"id":entry["id"], "role":"text","context":context,
+            "ready":true,"resident":true,"backend":"llama.cpp"}]))?
+    } else {
+        parse_registry(&registry["data"])?
+    };
     Ok((models, connected, start.elapsed().as_millis() as u64))
 }
 
@@ -158,6 +184,8 @@ struct Completion {
     usage: Usage,
     #[serde(default)]
     dr_metrics: Value,
+    #[serde(default)]
+    timings: Value,
 }
 
 // Server metrics are optional and untrusted. Never preserve arbitrary fields,
@@ -241,6 +269,11 @@ impl Runner {
             "model": self.info.id, "messages": messages, "temperature": 0,
             "max_tokens": request.max_tokens,
         });
+        if self.llama_cpp {
+            // Keep short JSON decisions within their output budget.
+            body["chat_template_kwargs"] = json!({"enable_thinking":false});
+            body["cache_prompt"] = json!(false);
+        }
         // Older servers do not advertise this extension and reject unknown keys.
         if let Some(model) = self.models.iter().find(|m| m.id == self.info.id)
             && model.role == "text"
@@ -338,11 +371,11 @@ impl Runner {
             return crate::extensions::native_sse::receive(reply, &self.info, &request).await;
         }
         let completion: Completion = serde_json::from_value(response(reply).await?)
-            .context("DumbRunner 채팅 응답 형식 오류")?;
+            .context("로컬 러너 채팅 응답 형식 오류")?;
         let [choice] = completion.choices;
         ensure!(
             completion.model == self.info.id && choice.message.role == "assistant",
-            "DumbRunner 채팅 응답 모델 또는 역할 불일치"
+            "로컬 러너 채팅 응답 모델 또는 역할 불일치"
         );
         let (text, finish_reason) = if choice.finish_reason == "tool_calls" {
             ensure!(
@@ -359,10 +392,7 @@ impl Runner {
                     && matches!(choice.finish_reason.as_str(), "stop" | "length"),
                 "invalid_json_output 알 수 없는 종료 사유 또는 불완전한 호출"
             );
-            let text = choice
-                .message
-                .content
-                .context("DumbRunner 응답 본문 누락")?;
+            let text = choice.message.content.context("로컬 러너 응답 본문 누락")?;
             if native {
                 ensure!(
                     choice.finish_reason == "stop",
@@ -378,7 +408,12 @@ impl Runner {
                 "invalid_json_output 완전한 JSON 객체가 필요합니다"
             );
         }
-        let mut measurements = stats(&completion.dr_metrics);
+        let mut measurements = if self.llama_cpp {
+            stats(&json!({"decode_ms":completion.timings["predicted_ms"],
+                "decode_tps":completion.timings["predicted_per_second"]}))
+        } else {
+            stats(&completion.dr_metrics)
+        };
         if let Some(format) = decision_format {
             measurements.get_or_insert_with(|| json!({}))["decision_format"] = json!(format);
         }
