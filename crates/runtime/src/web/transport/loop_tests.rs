@@ -1387,9 +1387,7 @@ mod conversation {
             )
             .await?;
             assert_eq!(req.len(), 1);
-            assert!(
-                req[0].system.contains("image_search(query)") && req[0].system.contains("quote")
-            );
+            assert!(req[0].system.contains("image_search(query)"));
             assert_eq!(r.approvals.len(), 1);
             if allow {
                 assert_eq!(r.status, Some(Status::Success), "{r:?}");
@@ -1525,6 +1523,26 @@ mod conversation {
         assert!(r.answer.contains(FACT) && r.answer.contains(URL));
         assert_eq!(req.len(), 3);
         assert!(req.iter().all(|r| r.decision.is_none()));
+        Ok(())
+    }
+    #[tokio::test]
+    async fn premature_report_can_recover_with_originals() -> Result<()> {
+        let (r, req) = run(
+            TASK,
+            vec![
+                json!({"kind":"tool","name":"web_search","args":{"query":"훈민정음 반포"}}),
+                json!({"kind":"tool","name":"research_report","args":{"claims":["invalid"]}}),
+                json!({"kind":"tool","name":"verify_sources","args":{}}),
+                json!({"verdict":"수정","answer":FACT}),
+            ],
+            true,
+            false,
+        ).await?;
+        assert_eq!(r.status, Some(Status::Success), "{r:?}");
+        assert_eq!(r.calls, ["web_search", "fetch_url", "sources", "research_report"]);
+        assert!(req[..3].iter().all(|r| !r.tools.iter().any(|s| s.name == "research_report")));
+        assert!(req[2].system.contains("인용할 원문이 없습니다"));
+        assert!(r.answer.contains(FACT) && r.answer.contains(URL));
         Ok(())
     }
     #[tokio::test]

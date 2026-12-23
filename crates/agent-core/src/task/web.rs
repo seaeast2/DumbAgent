@@ -139,7 +139,11 @@ impl TaskContract {
                 }
                 let path = path.to_lowercase().replace('\\', "/");
                 let path = path.trim_start_matches("./");
-                destination(&text, path) || destination(&text, &format!("./{path}"))
+                destination(&text, path)
+                    || destination(&text, &format!("./{path}"))
+                    || path
+                        .strip_prefix("~/")
+                        .is_some_and(|home_relative| destination(&text, home_relative))
             })
     }
 
@@ -234,6 +238,12 @@ mod tests {
                 args: json!({"path":path,"content":"sample"}),
             };
             assert!(plan.requested_web_output(task, &write(target)), "{task}");
+            if !target.contains('/') {
+                assert!(
+                    plan.requested_web_output(task, &write(&format!("~/{target}"))),
+                    "{task}"
+                );
+            }
             for forbidden in ["input.txt", "other.txt", "결과.txt", "report.txt.bak"] {
                 assert!(!plan.requested_web_output(task, &write(forbidden)));
             }
