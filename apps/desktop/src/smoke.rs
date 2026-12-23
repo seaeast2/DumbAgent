@@ -225,6 +225,13 @@ pub fn run(
                         let image = "https://cdn.example.org/album.png".to_owned();
                         let (seq, photo) = app.log.iter_mut().find_map(|event| {
                             let EventData::AnswerReady { presentation: Some(p), .. } = &mut event.data else { return None };
+                            // Search cards arrive with live pixels and no deferred image URL.
+                            p.sources.push(agent_core::SourceCard {
+                                url: "https://photos.example.org/winter".into(),
+                                title: "서울 겨울 사진".into(),
+                                excerpt: "사진 검색 결과".into(),
+                                at: "2026-12-23".into(), verified: false, image_url: None, photo_index: Some(0),
+                            });
                             p.sources.push(agent_core::SourceCard {
                                 url: "https://music.example.org/album".into(),
                                 title: "앨범 · 미리보기 시험".into(),

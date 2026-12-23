@@ -125,6 +125,9 @@ impl ToolResult {
 
 #[async_trait]
 pub trait ToolExecutor: Send + Sync {
+    fn take_gallery(&self) -> Option<Presentation> {
+        None
+    }
     /// Metadata from the original HTML in this turn only. Never use model URLs.
     fn source_image(&self, _page: &str) -> Option<String> {
         None
@@ -186,7 +189,10 @@ impl Mode {
             Self::ReadOnly => {
                 spec.risk == Risk::Read
                     || (spec.risk == Risk::Network
-                        && matches!(spec.name.as_str(), "web_search" | "fetch_url"))
+                        && matches!(
+                            spec.name.as_str(),
+                            "web_search" | "fetch_url" | "image_search"
+                        ))
             }
             Self::Edit => true,
         }

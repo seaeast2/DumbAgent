@@ -239,6 +239,7 @@ struct Choice {
 struct Message {
     role: String,
     content: Option<String>,
+    reasoning_content: Option<String>,
     #[serde(default)]
     tool_calls: Value,
 }
@@ -247,6 +248,35 @@ struct Message {
 pub(crate) struct Usage {
     pub(crate) prompt_tokens: usize,
     pub(crate) completion_tokens: usize,
+}
+
+// llama.cpp turns these alternatives into a decoding grammar. Keep knowledge
+// first in both branches so the model decides before it drafts an answer.
+fn llama_decision(kind: agent_core::DecisionFormat) -> Value {
+    let (name, choices) = match kind {
+        agent_core::DecisionFormat::Knowledge => (
+            "knowledge_v1",
+            json!([
+                {"type":"object","properties":{"knowledge":{"const":false}},
+                 "required":["knowledge"],"additionalProperties":false},
+                {"type":"object","properties":{
+                    "knowledge":{"const":true},"answer":{"type":"string","minLength":1},
+                    "query":{"type":"string","minLength":1},"stable":{"type":"boolean"},
+                    "proposal":{"type":"boolean"}},
+                 "required":["knowledge","answer","query","stable","proposal"],"additionalProperties":false}
+            ]),
+        ),
+        agent_core::DecisionFormat::Replan => (
+            "replan_v1",
+            json!([
+                {"type":"object","properties":{"query":{"type":"string","minLength":1}},
+                 "required":["query"],"additionalProperties":false},
+                {"type":"object","properties":{"stop":{"const":true}},
+                 "required":["stop"],"additionalProperties":false}
+            ]),
+        ),
+    };
+    json!({"type":"json_schema","json_schema":{"name":name,"strict":true,"schema":{"anyOf":choices}}})
 }
 
 impl Runner {
@@ -270,8 +300,18 @@ impl Runner {
             "max_tokens": request.max_tokens,
         });
         if self.llama_cpp {
-            // Keep short JSON decisions within their output budget.
-            body["chat_template_kwargs"] = json!({"enable_thinking":false});
+            // llama.cpp counts reasoning and visible output in one completion.
+            let thinking = request
+                .thinking_limit
+                .unwrap_or(0)
+                .min(1024)
+                .min(self.info.context.saturating_sub(request.max_tokens + 1));
+            body["chat_template_kwargs"] = json!({"enable_thinking":thinking>0});
+            if thinking > 0 {
+                body["reasoning_format"] = json!("deepseek");
+                body["reasoning_budget_tokens"] = json!(thinking);
+                body["max_tokens"] = json!(request.max_tokens + thinking);
+            }
             body["cache_prompt"] = json!(false);
         }
         // Older servers do not advertise this extension and reject unknown keys.
@@ -299,6 +339,9 @@ impl Runner {
             body["parallel_tool_calls"] = json!(false);
         }
         let decision_format = request.decision.map(|kind| {
+            if self.llama_cpp {
+                return "json_schema";
+            }
             if !self
                 .models
                 .iter()
@@ -323,6 +366,10 @@ impl Runner {
                     "name":t.name,"description":t.description,"parameters":t.argument_schema()
                 }})).collect::<Vec<_>>());
             }
+        } else if self.llama_cpp
+            && let Some(kind) = request.decision
+        {
+            body["response_format"] = llama_decision(kind);
         } else if request.json {
             body["response_format"] = json!({"type":decision_format.unwrap_or("json_object")});
         }
@@ -414,6 +461,15 @@ impl Runner {
         } else {
             stats(&completion.dr_metrics)
         };
+        if self.llama_cpp && body["chat_template_kwargs"]["enable_thinking"] == true {
+            // Do not persist reasoning or double count it in completion_tokens.
+            measurements.get_or_insert_with(|| json!({}))["thinking_used"] = json!(
+                choice
+                    .message
+                    .reasoning_content
+                    .is_some_and(|s| !s.trim().is_empty())
+            );
+        }
         if let Some(format) = decision_format {
             measurements.get_or_insert_with(|| json!({}))["decision_format"] = json!(format);
         }

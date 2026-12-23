@@ -25,6 +25,8 @@ impl ToolSpec {
         let title = || text(1, 160);
         let positive = || integer(1, u32::MAX.into());
         match self.name.as_str() {
+            "verify_sources" => object(&[], json!({})),
+            "research" => object(&["query"], json!({"query":text(1,192)})),
             "list_files" | "git_diff" | "git_status" | "git_log" | "list_notes"
             | "worktree_create" | "worktree_status" | "recovery_status" => object(&[], json!({})),
             "calculator" => object(&["expression"], json!({"expression":text(1,256)})),
@@ -79,6 +81,10 @@ impl ToolSpec {
             ),
             "transcribe" => object(&["path"], json!({"path":file()})),
             "analyze" => object(&["path"], json!({"path":file(),"prompt":text(0,16384)})),
+            "image_search" => object(
+                &["query"],
+                json!({"query":text(1,512),"remaining_task":text(1,256)}),
+            ),
             "web_search" => object(&["query"], json!({"query":text(1,512)})),
             "web_cache_read" | "web_cache_delete" => object(&["url"], json!({"url":text(1,2048)})),
             "web_search_diagnose" => object(&[], json!({"query":text(1,512)})),

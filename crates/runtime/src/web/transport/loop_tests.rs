@@ -1235,3 +1235,338 @@ async fn source_photo_is_live_only_and_uses_the_approved_original() -> Result<()
     }
     Ok(())
 }
+
+mod conversation {
+    use super::*;
+
+    struct Model {
+        requests: Mutex<Vec<ModelRequest>>,
+        answers: Mutex<VecDeque<Value>>,
+    }
+    #[async_trait::async_trait]
+    impl ModelProvider for Model {
+        fn info(&self) -> ModelInfo {
+            ModelInfo {
+                context: 16384,
+                ..Default::default()
+            }
+        }
+        async fn generate(&self, req: ModelRequest, _: CancellationToken) -> Result<ModelReply> {
+            self.requests.lock().unwrap().push(req);
+            let text = self
+                .answers
+                .lock()
+                .unwrap()
+                .pop_front()
+                .context("unexpected model call")?
+                .to_string();
+            Ok(ModelReply {
+                text,
+                finish_reason: "stop".into(),
+                ..Default::default()
+            })
+        }
+    }
+
+    async fn run(
+        task: &str,
+        answers: Vec<Value>,
+        allow: bool,
+        knowledge: bool,
+    ) -> Result<(Record, Vec<ModelRequest>)> {
+        let dir = tempfile::tempdir()?;
+        let rt = Runtime::open(Config {
+            rich_content: true,
+            ..config(&dir)?
+        })?;
+        let images = answers.iter().any(|v| v["name"] == "image_search");
+        if allow && images {
+            if answers[0]["name"] == "web_search" {
+                respond(
+                    "application/json",
+                    json!({"results":[{"url":URL,"title":"서울"}]}).to_string(),
+                );
+            }
+            respond("application/json", json!({"results":[
+                {"url":URL,"img_src":"https://127.0.0.1/secret"},
+                {"url":URL,"title":"SEOUL_UNTRUSTED","thumbnail_src":"https://cdn.example.org/photo.png","img_src":"https://cdn.example.org/full.png"}
+            ]}).to_string());
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::new_rgb8(60, 60).write_to(&mut bytes, image::ImageFormat::Png)?;
+            respond("image/png", bytes.get_ref());
+        } else if allow {
+            original(FACT);
+        }
+        let model = Arc::new(Model {
+            requests: Mutex::default(),
+            answers: Mutex::new(answers.into()),
+        });
+        let agent = Agent {
+            model: model.clone(),
+            tools: Arc::new(Tools(rt.clone())),
+            store: rt.store.clone(),
+            workspace: rt.config.workspace.clone(),
+            instructions: String::new(),
+            limits: Limits::default(),
+        };
+        let mut h = agent.start_conversation(
+            None,
+            task.to_owned(),
+            Mode::ReadOnly,
+            true,
+            knowledge,
+            agent_core::DisplayOptions {
+                enabled: true,
+                ..Default::default()
+            },
+        )?;
+        let mut record = Record::default();
+        while let Some(e) = h.events.recv().await {
+            match e.data {
+                EventData::ToolStarted { call, .. } => record.calls.push(call.name),
+                EventData::ApprovalRequested {
+                    approval_id, call, ..
+                } => {
+                    record.approvals.push(call.args.to_string());
+                    h.control.approve(approval_id, allow);
+                }
+                EventData::AnswerReady { text, presentation } => {
+                    record.answer = text;
+                    if let Some(p) = presentation {
+                        if images && allow {
+                            assert_eq!(p.photos.len(), 1);
+                            assert!(p.photos[0].bytes.is_some() && !p.photos[0].persist);
+                            assert_eq!(p.sources[0].photo_index, Some(0));
+                            assert!(!p.sources[0].verified);
+                        }
+                        record.cards = p.sources;
+                    }
+                }
+                EventData::QuestionAsked { .. } => h.control.cancel(),
+                EventData::TurnEnded {
+                    status,
+                    outcome,
+                    message,
+                } => {
+                    assert_eq!(
+                        outcome.unwrap().state == "achieved",
+                        status == Status::Success
+                    );
+                    record.status = Some(status);
+                    record.message = message;
+                }
+                _ => {}
+            }
+        }
+        let requests = std::mem::take(&mut *model.requests.lock().unwrap());
+        if images {
+            let stored = serde_json::to_string(&rt.store.history(&h.session_id, 0)?)?;
+            assert!(!stored.contains("SEOUL_UNTRUSTED") && !stored.contains("cdn.example.org"));
+        }
+        let req = &requests[0];
+        assert_eq!(req.user, task);
+        assert!(req.decision.is_none());
+        assert!(
+            req.system.contains("calculator(expression)")
+                && req.system.contains("research(query)")
+                && !req.system.contains("Python list documentation")
+        );
+        assert!(!req.tools.iter().any(|s| s.name == "run_process"));
+        assert_eq!(req.max_tokens, 8192);
+        assert_eq!(req.thinking_limit, Some(1024));
+        Ok((record, requests))
+    }
+    #[tokio::test]
+    async fn gallery_requires_approval_and_delivers_only_live_photos() -> Result<()> {
+        for allow in [true, false] {
+            let (r, req) = run(
+                "서울의 겨울 사진을 보여줘.",
+                vec![json!({"kind":"tool","name":"image_search","args":{"query":"서울 겨울"}})],
+                allow,
+                false,
+            )
+            .await?;
+            assert_eq!(req.len(), 1);
+            assert!(
+                req[0].system.contains("image_search(query)") && req[0].system.contains("quote")
+            );
+            assert_eq!(r.approvals.len(), 1);
+            if allow {
+                assert_eq!(r.status, Some(Status::Success), "{r:?}");
+                assert_eq!(r.cards.len(), 1);
+                assert_counts(2, 2);
+                probe(|n| {
+                    assert!(
+                        n.sent[0]
+                            .query_pairs()
+                            .any(|(k, v)| k == "categories" && v == "images")
+                    )
+                });
+            } else {
+                assert_eq!(r.status, Some(Status::Denied));
+                assert_counts(0, 0);
+            }
+        }
+        Ok(())
+    }
+    #[tokio::test]
+    async fn failed_report_then_out_of_scope_url_can_recover_without_sending_url() -> Result<()> {
+        let (r,req)=run("웹 검색해서 서울 겨울 사진을 보여줘",vec![
+            json!({"kind":"tool","name":"web_search","args":{"query":"서울 겨울"}}),
+            json!({"kind":"tool","name":"research_report","args":{"claims":["invalid"]}}),
+            json!({"kind":"tool","name":"fetch_url","args":{"url":"https://other.example.com/blocked"}}),
+            json!({"kind":"tool","name":"image_search","args":{"query":"서울 겨울"}})
+        ],true,false).await?;
+        assert_eq!(r.status, Some(Status::Success), "{r:?}");
+        assert_eq!(r.calls, ["web_search", "image_search"]);
+        assert_eq!(r.approvals.len(), 2);
+        assert!(req[3].system.contains("요청 차단"));
+        assert_counts(3, 3);
+        Ok(())
+    }
+    #[tokio::test]
+    async fn text_alone_does_not_satisfy_a_gallery_request() -> Result<()> {
+        let reply = json!({"kind":"final","text":"사진을 보여드릴 수 없습니다."});
+        let (r, _) = run(
+            "서울의 겨울 사진을 보여줘.",
+            vec![reply.clone(), reply],
+            false,
+            false,
+        )
+        .await?;
+        assert_eq!(r.status, Some(Status::Failed));
+        assert_counts(0, 0);
+        Ok(())
+    }
+    #[tokio::test]
+    async fn model_answers_or_uses_individual_tools() -> Result<()> {
+        for task in [
+            "영어 공부 방법 말해봐",
+            "문자열을 백트래킹 방식으로 검색하는 C 소스코드를 만들어줘.",
+        ] {
+            let (r, req) = run(
+                task,
+                vec![json!({"kind":"final","text":"완성한 답변"})],
+                false,
+                true,
+            )
+            .await?;
+            assert_eq!(req.len(), 1);
+            assert_eq!(r.status, Some(Status::Success), "{r:?}");
+            assert!(r.calls.is_empty());
+        }
+        let (r, req) = run(
+            "11 곱하기 7",
+            vec![
+                json!({"kind":"tool","name":"calculator","args":{"expression":"11*7"}}),
+                json!({"kind":"final","text":"77"}),
+            ],
+            false,
+            false,
+        )
+        .await?;
+        assert_eq!(r.calls, ["calculator"]);
+        assert!(req[1].user.contains("77"));
+        assert_eq!(r.status, Some(Status::Success), "{r:?}");
+        Ok(())
+    }
+    #[tokio::test]
+    async fn research_is_optional_and_cannot_skip_approval() -> Result<()> {
+        for knowledge in [true, false] {
+            let (r, req) = run(
+                "판교 날씨",
+                vec![json!({"kind":"tool","name":"research","args":{"query":"판교 날씨"}})],
+                false,
+                knowledge,
+            )
+            .await?;
+            assert_eq!(req.len(), 1);
+            assert!(r.calls.is_empty() && r.approvals.len() == 1, "{r:?}");
+            assert_ne!(r.status, Some(Status::Success));
+        }
+        assert_counts(0, 0);
+        Ok(())
+    }
+    #[tokio::test]
+    async fn model_selected_research_returns_verified_answer() -> Result<()> {
+        let (r, req) = run(
+            TASK,
+            vec![
+                json!({"kind":"tool","name":"research","args":{"query":"훈민정음 반포"}}),
+                json!({"verdict":"수정","answer":FACT}),
+            ],
+            true,
+            false,
+        )
+        .await?;
+        assert_eq!(r.status, Some(Status::Success), "{r:?}");
+        assert!(r.answer.contains(FACT) && r.answer.contains(URL));
+        assert_eq!(req.len(), 2);
+        assert_eq!(
+            r.calls,
+            ["web_search", "fetch_url", "sources", "research_report"]
+        );
+        Ok(())
+    }
+    #[tokio::test]
+    async fn model_can_choose_passage_engine_without_reclassification() -> Result<()> {
+        let (r, req) = run(
+            TASK,
+            vec![
+                json!({"kind":"tool","name":"research","args":{"query":"훈민정음 반포"}}),
+                json!({"status":"ok","ids":[1]}),
+                json!({"answer":FACT,"ids":[1]}),
+            ],
+            true,
+            true,
+        )
+        .await?;
+        assert_eq!(r.status, Some(Status::Success), "{r:?}");
+        assert!(r.answer.contains(FACT) && r.answer.contains(URL));
+        assert_eq!(req.len(), 3);
+        assert!(req.iter().all(|r| r.decision.is_none()));
+        Ok(())
+    }
+    #[tokio::test]
+    async fn unverified_search_can_be_handed_off_without_another_search() -> Result<()> {
+        let (r, req) = run(
+            TASK,
+            vec![
+                json!({"kind":"tool","name":"web_search","args":{"query":"훈민정음 반포"}}),
+                json!({"kind":"final","text":"검색 요약만 보고 추측한 답변"}),
+                json!({"kind":"tool","name":"verify_sources","args":{}}),
+                json!({"verdict":"수정","answer":FACT}),
+            ],
+            true,
+            false,
+        )
+        .await?;
+        assert_eq!(r.status, Some(Status::Success), "{r:?}");
+        assert!(
+            req[2].system.contains("원문 검증 필요") && req[2].system.contains("verify_sources()")
+        );
+        assert_eq!(
+            r.calls,
+            ["web_search", "fetch_url", "sources", "research_report"]
+        );
+        assert!(r.answer.contains(FACT) && !r.answer.contains("추측"));
+        Ok(())
+    }
+    #[tokio::test]
+    async fn unverified_is_not_achieved() -> Result<()> {
+        for response in [
+            json!({"kind":"unmet","text":"자료가 부족합니다."}),
+            json!({"kind":"final","text":"정확한 답변을 작성할 수 없습니다."}),
+        ] {
+            let (r, _) = run(
+                "이번 달 가장 많이 판매된 게임",
+                vec![response],
+                false,
+                false,
+            )
+            .await?;
+            assert_eq!(r.status, Some(Status::Failed), "{r:?}");
+        }
+        Ok(())
+    }
+}

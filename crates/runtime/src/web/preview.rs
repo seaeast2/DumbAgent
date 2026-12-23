@@ -53,7 +53,7 @@ impl Config {
     }
 }
 
-async fn download(url: Url) -> Result<Photo> {
+pub(super) async fn download(url: Url) -> Result<Photo> {
     let client = public_client(&url).await?;
     let request = client
         .get(url.clone())

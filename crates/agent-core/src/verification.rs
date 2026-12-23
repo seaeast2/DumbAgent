@@ -353,6 +353,7 @@ pub(crate) struct Evidence {
     candidates: BTreeSet<String>,
     files: Vec<String>,
     inspected: bool,
+    photos_ready: bool,
     pub version: u32,
     checkpoints: Vec<String>,
     checks: BTreeMap<String, CheckRun>,
@@ -488,8 +489,13 @@ impl Evidence {
         if result.success {
             self.web_received |= matches!(
                 call.name.as_str(),
-                "web_search" | "fetch_url" | "web_cache_read" | "desktop_browser_source"
+                "image_search"
+                    | "web_search"
+                    | "fetch_url"
+                    | "web_cache_read"
+                    | "desktop_browser_source"
             );
+            self.photos_ready |= call.name == "image_search";
             self.inspected |= matches!(
                 call.name.as_str(),
                 "read_file"
@@ -687,7 +693,10 @@ impl Evidence {
                 o.outstanding.push(name.into())
             }
         };
-        if plan.inspect {
+        if plan.show_photos {
+            require(self.photos_ready, "사진 표시");
+        }
+        if plan.inspect && !plan.show_photos {
             require(self.inspected, "관련 원문 조회");
         }
         if plan.edit {

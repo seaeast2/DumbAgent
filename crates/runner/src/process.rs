@@ -70,7 +70,7 @@ impl Server {
                     "--parallel",
                     "1",
                     "--reasoning",
-                    "off",
+                    "auto",
                     "--offline",
                     "--no-webui",
                     "--no-slots",

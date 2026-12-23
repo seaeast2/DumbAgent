@@ -466,6 +466,70 @@ async fn llama_server_uses_slot_context_and_only_standard_json() {
                 .keys()
                 .any(|k| k.starts_with("dr_"))
         );
+        let mut req = request();
+        req.thinking_limit = Some(2048);
+        let mut answer = completion(r#"{"kind":"final","text":"ok"}"#, "stop");
+        answer["choices"][0]["message"]["reasoning_content"] = json!("private");
+        let (reply, bytes) = tokio::join!(
+            runner.generate(req, CancellationToken::new()),
+            mock.reply(CHAT, 200, answer)
+        );
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["chat_template_kwargs"]["enable_thinking"], true);
+        assert_eq!(body["reasoning_format"], "deepseek");
+        assert_eq!(body["reasoning_budget_tokens"], 1024);
+        assert_eq!(body["max_tokens"], 1280);
+        let reply = reply.unwrap();
+        assert!(!format!("{reply:?}").contains("private"));
+        assert_eq!(reply.stats.unwrap()["thinking_used"], true);
+        for (kind, name, sample) in [
+            (
+                agent_core::DecisionFormat::Knowledge,
+                "knowledge_v1",
+                r#"{"knowledge":false}"#,
+            ),
+            (
+                agent_core::DecisionFormat::Replan,
+                "replan_v1",
+                r#"{"stop":true}"#,
+            ),
+        ] {
+            let mut req = request();
+            req.decision = Some(kind);
+            let (reply, bytes) = tokio::join!(
+                runner.generate(req, CancellationToken::new()),
+                mock.reply(CHAT, 200, completion(sample, "stop"))
+            );
+            assert_eq!(
+                reply.unwrap().stats.unwrap()["decision_format"],
+                "json_schema"
+            );
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            let format = &body["response_format"];
+            assert_eq!(format["type"], "json_schema");
+            assert_eq!(format["json_schema"]["name"], name);
+            let branches = format["json_schema"]["schema"]["anyOf"].as_array().unwrap();
+            assert_eq!(branches.len(), 2);
+            for branch in branches {
+                assert_eq!(branch["additionalProperties"], false);
+                let fields: Vec<_> = branch["properties"].as_object().unwrap().keys().collect();
+                assert_eq!(branch["required"], json!(fields));
+            }
+            if kind == agent_core::DecisionFormat::Knowledge {
+                assert_eq!(
+                    branches[0]["properties"],
+                    json!({"knowledge":{"const":false}})
+                );
+                assert_eq!(branches[1]["properties"]["knowledge"]["const"], true);
+                assert_eq!(
+                    branches[1]["required"],
+                    json!(["knowledge", "answer", "query", "stable", "proposal"])
+                );
+            } else {
+                assert_eq!(branches[0]["required"], json!(["query"]));
+                assert_eq!(branches[1]["properties"], json!({"stop":{"const":true}}));
+            }
+        }
         runner.shutdown().await;
     }
 }

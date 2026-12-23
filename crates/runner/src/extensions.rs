@@ -120,7 +120,7 @@ pub(crate) fn native_message(content: &str) -> Result<()> {
     }
     ensure!(
         serde_json::from_str::<Message>(content).is_ok_and(|msg| {
-            matches!(msg.kind.as_str(), "ask" | "final") && !msg.text.trim().is_empty()
+            matches!(msg.kind.as_str(), "ask" | "final" | "unmet") && !msg.text.trim().is_empty()
         }),
         "DumbRunner 네이티브 응답 본문에는 완전한 질문 또는 최종 답변만 허용됩니다"
     );

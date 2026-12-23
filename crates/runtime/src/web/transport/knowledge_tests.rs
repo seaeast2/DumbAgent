@@ -46,12 +46,15 @@ async fn knowledge_revenue_fixed() -> Result<()> {
     fixed_suite(true).await
 }
 
-async fn fixed_suite(revenue: bool) -> Result<()> {
-    use chrono::Datelike;
-    let year = chrono::Local::now().year();
-    let tmp = tempfile::tempdir()?;
-    let rt = Runtime::open(Config {
-        runner: if let Some(server) = std::env::var_os("DUMBAGENT_TEST_LLAMA_SERVER") {
+fn test_runner() -> Result<crate::RunnerConfig> {
+    Ok(
+        if let Ok(endpoint) = std::env::var("DUMBAGENT_TEST_LLAMA_ENDPOINT") {
+            crate::RunnerConfig {
+                llama_cpp: true,
+                endpoint: Some(endpoint),
+                ..Default::default()
+            }
+        } else if let Some(server) = std::env::var_os("DUMBAGENT_TEST_LLAMA_SERVER") {
             crate::RunnerConfig {
                 llama_cpp: true,
                 llama_server: server.into(),
@@ -66,6 +69,15 @@ async fn fixed_suite(revenue: bool) -> Result<()> {
                 ..Default::default()
             }
         },
+    )
+}
+
+async fn fixed_suite(revenue: bool) -> Result<()> {
+    use chrono::Datelike;
+    let year = chrono::Local::now().year();
+    let tmp = tempfile::tempdir()?;
+    let rt = Runtime::open(Config {
+        runner: test_runner()?,
         agent_loop: true,
         knowledge_engine: std::env::var_os("DUMBAGENT_TEST_KNOWLEDGE").is_some(),
         desktop_auto_web: true,
@@ -229,16 +241,26 @@ async fn fixed_suite(revenue: bool) -> Result<()> {
 }
 
 #[tokio::test]
-#[ignore = "requires a decision_v1 Runner and a local GGUF"]
+#[ignore = "requires a decision_v1 Runner or llama.cpp and a local GGUF"]
 async fn knowledge_decision_smoke() -> Result<()> {
     use agent_core::{DecisionFormat, ModelProvider, ModelRequest};
-    let runner = dumbagent_runner::Runner::connect(crate::RunnerConfig {
-        exe: std::env::var("DUMBAGENT_WEB_TEST_RUNNER")?.into(),
-        config: std::env::var("DUMBAGENT_WEB_TEST_CONFIG")?.into(),
-        model: Some(std::env::var("DUMBAGENT_WEB_TEST_MODEL")?),
-        ..Default::default()
-    })
-    .await?;
+    let cfg = test_runner()?;
+    let llama = cfg.llama_cpp;
+    let runner = dumbagent_runner::Runner::connect(cfg).await?;
+    if llama {
+        let reply = runner.generate(ModelRequest {
+            system: r#"공개 사실 질문만 knowledge=true다. 그 외에는 {"knowledge":false,"answer":"추가 답변","query":"검색어","stable":false}로 출력한다."#.into(),
+            user: "안녕!".into(),
+            json: true,
+            decision: Some(DecisionFormat::Knowledge),
+            max_tokens: 96,
+            ..Default::default()
+        }, CancellationToken::new()).await?;
+        ensure!(
+            reply.finish_reason == "stop"
+                && serde_json::from_str::<Value>(&reply.text)? == json!({"knowledge":false})
+        );
+    }
     let task = r#""아폴로 11호"의 달 착륙 날짜를 알려줘."#;
     for (kind, format, system, user, budget) in [
         (
@@ -281,7 +303,7 @@ async fn knowledge_decision_smoke() -> Result<()> {
             reply.finish_reason
         );
         ensure!(
-            stats["decision_format"] == format
+            stats["decision_format"] == (if llama { "json_schema" } else { format })
                 && reply.finish_reason == "stop"
                 && reply.completion_tokens <= budget
         );

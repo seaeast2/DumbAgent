@@ -30,6 +30,11 @@ enum Extra {
         path: String,
         prompt: Option<String>,
     },
+    ImageSearch {
+        query: String,
+        #[serde(default, rename = "remaining_task")]
+        _remaining_task: Option<String>,
+    },
     WebSearch {
         query: String,
     },
@@ -195,6 +200,10 @@ impl Tools {
 
 #[async_trait]
 impl ToolExecutor for Tools {
+    fn take_gallery(&self) -> Option<agent_core::Presentation> {
+        self.0.sources.gallery.lock().ok()?.take()
+    }
+
     fn source_image(&self, page: &str) -> Option<String> {
         self.0.sources.images.lock().ok()?.get(page).cloned()
     }
@@ -295,6 +304,9 @@ impl ToolExecutor for Tools {
         }
         if cfg.web {
             if cfg.search_endpoint.is_some() {
+                if cfg.rich_content {
+                    list.push(spec("image_search", "사진·앨범 커버를 검색하고 실제 사진 최대 3장을 출처와 함께 대화에 표시", Risk::Network));
+                }
                 list.push(spec(
                     "web_search",
                     r#"검색 요약 {"query":"검색어"}"#,
@@ -396,6 +408,11 @@ impl ToolExecutor for Tools {
         let cfg = &self.0.config;
         let mut state = Value::Null;
         let preview = match parse(call)? {
+            Extra::ImageSearch { query, .. } => {
+                let (url,proof)=web::gallery::review(cfg,&query)?;
+                state=proof;
+                format!("이미지 검색 및 표시 · {query}\n검색 서버 {url}\n검색어가 외부 검색 엔진에 전달될 수 있습니다. 결과의 공개 HTTPS 이미지 서버에 최대 6회 요청해 사진을 최대 3장 표시합니다. 사진은 대화 기록에 저장하지 않습니다.")
+            }
             Extra::WebSearch { query } => {
                 let (url, proof) = web::reviewed_destination(cfg, true, &query)?;
                 state = proof;
@@ -566,6 +583,15 @@ impl Tools {
                     )
                 })
                 .await??
+            }
+            Extra::ImageSearch { query, .. } => {
+                let (url,proof)=web::gallery::review(cfg,query)?;
+                ensure!(prepared.state==proof,"승인 이후 이미지 검색 조건이 변경되었습니다.");
+                tokio::select! {
+                    biased;
+                    _=cancel.cancelled()=>anyhow::bail!("취소됨"),
+                    data=web::gallery::search(&self.0.sources,url)=>data?,
+                }
             }
             Extra::WebSearch { query: text } | Extra::FetchUrl { url: text } => {
                 let search = matches!(action, Extra::WebSearch { .. });

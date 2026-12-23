@@ -4,6 +4,7 @@ use anyhow::{Context, Result, ensure};
 use reqwest::{Client, Url};
 use scraper::{ElementRef, Html, Selector};
 use serde_json::{Value, json};
+pub(crate) mod gallery;
 #[cfg(feature = "pdf-text")]
 mod pdf;
 #[cfg(all(test, feature = "pdf-text"))]
@@ -541,6 +542,7 @@ pub(crate) mod transport;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Operation {
+    Images,
     Search,
     Diagnose,
     Original,
@@ -757,6 +759,9 @@ async fn fetch_with(
     }
     let received = chrono::Utc::now();
     tokio::task::spawn_blocking(move || {
+        if matches!(operation, Operation::Images) {
+            return Ok((gallery::candidates(&mime, &buf)?, None));
+        }
         let text = decode_document_mode(
             matches!(
                 operation,

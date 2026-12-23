@@ -413,6 +413,8 @@ impl Desktop {
             };
             let (state, color) = if source.verified {
                 ("원문 인용 확인", MINT)
+            } else if source.photo_index.is_some() && source.image_url.is_none() {
+                ("사진 검색 · 미검증", GOLD)
             } else {
                 ("검색 후보 · 미검증", GOLD)
             };

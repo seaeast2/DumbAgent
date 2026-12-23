@@ -396,7 +396,7 @@ impl Runtime {
         } else {
             self.prepare_agent(&prompt, mode).await?
         };
-        agent.start_with_knowledge(
+        agent.start_conversation(
             session,
             prompt,
             mode,

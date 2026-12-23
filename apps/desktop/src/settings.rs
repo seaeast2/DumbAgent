@@ -258,7 +258,9 @@ impl Desktop {
                     Some(("llama-gguf", Pick::Field(setup.llama_gguf.clone()))),
                     cx,
                 ))
-                .child(label("텍스트 전용 · 문맥 16,384 토큰 · Thinking 끄기"));
+                .child(label(
+                    "텍스트 전용 · 문맥 16,384 토큰 · 답변 최대 8,192 토큰 · Thinking 켜짐",
+                ));
         }
         fields
             .when_some(setup.load_error.clone(), |col, err| {

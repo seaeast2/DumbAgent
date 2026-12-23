@@ -14,6 +14,7 @@ pub struct TaskContract {
     pub forbidden: Vec<String>,
     pub only_path: Option<String>,
     pub inspect: bool,
+    pub show_photos: bool,
     pub edit: bool,
     pub reproduce: bool,
     pub verify: bool,
@@ -426,6 +427,27 @@ impl TaskContract {
                         ],
                     )))
             && !self.no_write;
+        // A display requirement checks the delivered result; it never selects or authorizes a tool.
+        self.show_photos |= mode == Mode::ReadOnly
+            && !direct
+            && any(
+                &flat,
+                &["사진", "이미지", "앨범커버", "photo", "image", "albumcover"],
+            )
+            && any(&flat, &["보여", "표시해", "띄워", "show", "display"])
+            && !any(
+                &flat,
+                &[
+                    "보여주지",
+                    "표시하지",
+                    "보여주는코드",
+                    "보여주는프로그램",
+                    "사진없이",
+                    "이미지없이",
+                    "donotshow",
+                    "don'tshow",
+                ],
+            );
         self.inspect |= mode != Mode::Chat
             && !direct
             && (self.edit
@@ -436,7 +458,12 @@ impl TaskContract {
                         "조사",
                         "위치",
                         "정의",
-                        "검색",
+                        "검색해",
+                        "검색을 해",
+                        "웹 검색",
+                        "웹검색",
+                        "다시 검색",
+                        "재검색",
                         "원문",
                         "분석",
                         "locate",
@@ -497,7 +524,8 @@ impl TaskContract {
         self.steps.clear();
         self.forbidden.clear();
         for (active, label) in [
-            (self.inspect, "원문 조사"),
+            (self.inspect && !self.show_photos, "원문 조사"),
+            (self.show_photos, "사진 표시"),
             (self.reproduce, "실패 재현"),
             (self.edit, "변경 검토 및 적용"),
             (self.verify, "동일 검사 확인"),
